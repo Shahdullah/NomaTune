@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -95,6 +96,24 @@ class TogetherOnlineHost(
     @Volatile
     private var lastParticipants: List<TogetherParticipant> = emptyList()
 
+    /**
+     * The relay's clock, as this phone sees it.
+     *
+     * A guest times its playback against `sentAtElapsedRealtimeMs`, which is the *host
+     * phone's* uptime and means nothing on another device. The guest only learns the
+     * difference by pinging the relay, so the host has to publish the same offset it
+     * measures - otherwise the guest's "how old is this state" was a guess, and the guess
+     * was what made a guest start a song a second or two late.
+     */
+    val clock: TogetherClock = TogetherClock()
+    private var heartbeatJob: Job? = null
+
+    /** The relay's uptime minus this phone's, so guests can read our stamps. */
+    fun clockOffsetMs(): Long = clock.snapshot().estimatedOffsetMs
+
+    /** Every name this device has seen, id to name. */
+    private val roster = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     var onEvent: ((TogetherServerEvent) -> Unit)? = null
 
     suspend fun connect(wsUrl: String) {
@@ -113,33 +132,66 @@ class TogetherOnlineHost(
         }
 
         var lastError: Throwable? = null
-        for (candidate in urls) {
-            try {
-                client.webSocket(
-                    urlString = candidate,
-                    request = {
-                        header("Authorization", "Bearer $token")
-                    },
-                ) {
-                    session = this
-                    val hello =
-                        ClientHello(
-                            protocolVersion = TogetherProtocolVersion,
-                            sessionId = sessionId,
-                            sessionKey = sessionKey,
-                            clientId = clientId,
-                            displayName = hostDisplayName.trim(),
-                        )
-                    send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
-                    runLoop(this, candidate)
+        // Opening as the host can race the socket this phone is replacing (the party was
+        // just handed to it), in which case the relay answers 409 or 403 once. Try again
+        // before telling the user the party failed.
+        for (pass in 0..1) {
+            for (candidate in urls) {
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    // The caller cancelled this connection - a transfer, leaving the party, or a
+                    // newer socket replacing it. That is the app's own doing and must not be
+                    // reported to the user as "Connection failed: StandaloneCoroutine was
+                    // cancelled", which is what put a red Error card and two "left the room" rows
+                    // on the phones when the party changed hands.
+                    return
                 }
-                return
-            } catch (t: Throwable) {
-                lastError = t
+                try {
+                    client.webSocket(
+                        urlString = candidate,
+                        request = {
+                            header("Authorization", "Bearer $token")
+                        },
+                    ) {
+                        session = this
+                        val hello =
+                            ClientHello(
+                                protocolVersion = TogetherProtocolVersion,
+                                sessionId = sessionId,
+                                sessionKey = sessionKey,
+                                clientId = clientId,
+                                displayName = hostDisplayName.trim(),
+                            )
+                        send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
+                        runLoop(this, candidate)
+                    }
+                    return
+                } catch (t: Throwable) {
+                    lastError = t
+                }
+            }
+            val raw = generateSequence(lastError) { it.cause }.lastOrNull()?.message.orEmpty()
+            val race = raw.contains("409") || raw.contains("403")
+            if (pass == 0 && race && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                kotlinx.coroutines.delay(700)
+            } else {
+                break
             }
         }
 
-        onEvent?.invoke(TogetherServerEvent.Error(connectionFailureMessage(lastError), lastError))
+        // Only a real failure reaches the screen: a close this app asked for is already
+        // reported as a departure by whoever asked for it.
+        if (lastError != null && !connectionWasAskedToStop(lastError)) {
+            onEvent?.invoke(TogetherServerEvent.Error(connectionFailureMessage(lastError), lastError))
+        }
+    }
+
+    /** True when the socket ended because this app closed it, not because it broke. */
+    private fun connectionWasAskedToStop(t: Throwable): Boolean {
+        val root = generateSequence(t) { it.cause }.lastOrNull()
+        val raw = root?.message?.trim().orEmpty()
+        return t is kotlinx.coroutines.CancellationException ||
+            raw.contains("StandaloneCoroutine", ignoreCase = true) ||
+            raw.contains("was cancelled", ignoreCase = true)
     }
 
     private fun alternateWebSocketSchemeOrNull(url: String): String? {
@@ -154,6 +206,13 @@ class TogetherOnlineHost(
     private fun connectionFailureMessage(t: Throwable?): String {
         val root = generateSequence(t) { it.cause }.lastOrNull()
         val raw = root?.message?.trim().orEmpty()
+        // A cancelled coroutine is a close this app asked for, not a connection problem.
+        if (t is kotlinx.coroutines.CancellationException ||
+            raw.contains("StandaloneCoroutine", ignoreCase = true) ||
+            raw.contains("was cancelled", ignoreCase = true)
+        ) {
+            return "Connection closed"
+        }
         val reason =
             when (root) {
                 is java.net.UnknownHostException -> "Server not found"
@@ -169,7 +228,35 @@ class TogetherOnlineHost(
         return if (detail == null) "Connection failed" else "Connection failed: $detail"
     }
 
+    /**
+     * Keeps the host's clock estimate fresh for as long as the socket lives. The guest
+     * pings the relay for the same reason; without it the host had no offset to publish.
+     */
+    private fun startHeartbeat(session: WebSocketSession) {
+        heartbeatJob?.cancel()
+        heartbeatJob =
+            scope.launch {
+                while (isActive) {
+                    runCatching {
+                        session.send(
+                            TogetherJson.json.encodeToString(
+                                TogetherMessage.serializer(),
+                                HeartbeatPing(
+                                    sessionId = sessionId,
+                                    pingId = android.os.SystemClock.uptimeMillis(),
+                                    clientElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime(),
+                                ),
+                            ),
+                        )
+                    }
+                    kotlinx.coroutines.delay(3_000L)
+                }
+            }
+    }
+
     suspend fun disconnect() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         loopJob?.cancel()
         loopJob?.cancelAndJoin()
         loopJob = null
@@ -254,6 +341,37 @@ class TogetherOnlineHost(
         }
     }
 
+    /**
+     * Asks the relay to hand the party to [participantId]. The relay swaps roles and the
+     * room keys, then tells everyone with host_transferred.
+     */
+    suspend fun transferHost(participantId: String) {
+        runCatching {
+            session?.send(
+                TogetherJson.json.encodeToString(
+                    TogetherMessage.serializer(),
+                    HostTransfer(sessionId = sessionId, participantId = participantId),
+                ),
+            )
+        }
+    }
+
+    /** Tells the relay the party can now hold [maxMembers] devices. */
+    suspend fun updateCapacity(maxMembers: Int) {
+        runCatching {
+            session?.send(
+                TogetherJson.json.encodeToString(
+                    TogetherMessage.serializer(),
+                    RoomSettingsChange(
+                        sessionId = sessionId,
+                        maxMembers = maxMembers,
+                        settings = mutex.withLock { settings },
+                    ),
+                ),
+            )
+        }
+    }
+
     suspend fun broadcastRoomState(state: TogetherRoomState) {
         val snapshotSettings = mutex.withLock { settings }
         rebuildParticipantsSnapshot()
@@ -261,7 +379,9 @@ class TogetherOnlineHost(
             state.copy(
                 hostId = hostId,
                 settings = snapshotSettings,
-                participants = lastParticipants,
+                // Live participants first, then anyone the room still remembers, so a
+                // device can name the actor behind a change even if that person left.
+                participants = (lastParticipants + state.participants).distinctBy { it.id },
             )
 
         runCatching {
@@ -275,6 +395,11 @@ class TogetherOnlineHost(
     }
 
     private fun rebuildParticipantsSnapshot() {
+        // Names of everyone this device has seen. guests only holds the live ones, so a
+        // name looked up after someone left used to vanish and the log fell back to the
+        // host's name. Keep them for the session.
+        guests.values.forEach { roster[it.participantId] = it.name }
+        roster[hostId] = hostDisplayName
         val host =
             TogetherParticipant(
                 id = hostId,
@@ -299,7 +424,14 @@ class TogetherOnlineHost(
 
         lastParticipants = buildList {
             add(host)
+            val live = guestList.map { it.id }.toSet()
             addAll(guestList)
+            // Everyone else is remembered as not connected.
+            addAll(
+                roster
+                    .filterKeys { it !in live && it != hostId }
+                    .map { (id, name) -> TogetherParticipant(id = id, name = name, isHost = false, isConnected = false) },
+            )
         }
     }
 
@@ -328,6 +460,17 @@ class TogetherOnlineHost(
                                 if (message.sessionId == sessionId) {
                                     hostParticipantId = message.participantId
                                     mutex.withLock { settings = message.settings }
+                                    startHeartbeat(session)
+                                }
+                            }
+
+                            is HeartbeatPong -> {
+                                if (message.sessionId == sessionId) {
+                                    clock.onPong(
+                                        sentAtElapsedMs = message.clientElapsedRealtimeMs,
+                                        receivedAtElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                                        serverElapsedMs = message.serverElapsedRealtimeMs,
+                                    )
                                 }
                             }
 
@@ -346,6 +489,26 @@ class TogetherOnlineHost(
                                 }
                             }
 
+                            is RoomStateMessage -> {
+                                if (message.state.sessionId == sessionId) {
+                                    // The party can be handed over: the phone that used to host
+                                    // reopens as host and needs to know who is here, or it
+                                    // starts from an empty room and its first publish would
+                                    // quietly drop everyone else.
+                                    message.state.participants.forEach { participant ->
+                                        if (participant.isHost) return@forEach
+                                        guests[participant.id] =
+                                            Guest(
+                                                participantId = participant.id,
+                                                clientId = "",
+                                                name = participant.name,
+                                                pending = participant.isPending,
+                                            )
+                                    }
+                                    rebuildParticipantsSnapshot()
+                                }
+                            }
+
                             is ParticipantJoined -> {
                                 if (message.sessionId == sessionId) {
                                     val participant = message.participant.copy(isHost = false, isConnected = true, isPending = false)
@@ -357,7 +520,34 @@ class TogetherOnlineHost(
                                             pending = false,
                                         )
                                     rebuildParticipantsSnapshot()
-                                    onEvent?.invoke(TogetherServerEvent.ParticipantJoined(participant))
+                                    onEvent?.invoke(
+                                        TogetherServerEvent.ParticipantJoined(
+                                            participant = participant,
+                                            participants = message.participants,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            is HostTransferred -> {
+                                if (message.sessionId == sessionId) {
+                                    // Our device is no longer the host; the party is still
+                                    // running and whoever was handed it now drives playback.
+                                    if (message.hostId != hostId) {
+                                        onEvent?.invoke(TogetherServerEvent.HostTransferred(message.hostId))
+                                    }
+                                }
+                            }
+
+                            is RoomSettingsUpdated -> {
+                                if (message.sessionId == sessionId) {
+                                    mutex.withLock { settings = message.settings }
+                                    onEvent?.invoke(
+                                        TogetherServerEvent.SettingsUpdated(
+                                            maxMembers = message.maxMembers,
+                                            settings = message.settings,
+                                        ),
+                                    )
                                 }
                             }
 
@@ -384,8 +574,15 @@ class TogetherOnlineHost(
                             else -> Unit
                         }
                     }
+                } catch (t: kotlinx.coroutines.CancellationException) {
+                    throw t
                 } catch (t: Throwable) {
-                    onEvent?.invoke(TogetherServerEvent.Error("Connection loop failed", t))
+                    // Name the actual cause. A bare "Connection loop failed" gave no way to
+                    // tell a closed socket from a decode error from a network drop.
+                    val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                    onEvent?.invoke(
+                        TogetherServerEvent.Error("Connection loop failed: $detail", t),
+                    )
                 } finally {
                     hostParticipantId = null
                     guests.clear()

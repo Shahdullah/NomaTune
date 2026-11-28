@@ -58,6 +58,23 @@ data class TogetherRoomState(
     val repeatMode: Int = 0,
     val shuffleEnabled: Boolean = false,
     val sentAtElapsedRealtimeMs: Long = 0L,
+    /**
+     * The relay's uptime minus the publishing phone's, measured by the publisher.
+     *
+     * A guest cannot compare its own uptime with the host's, so without this it had to
+     * guess how long ago a state was produced. The guess was a flat figure, and a guest
+     * that guesses wrong starts every song late. The host measures the offset with its own
+     * heartbeat and sends it along with the state.
+     */
+    val clockOffsetMs: Long = 0L,
+    /**
+     * Who performed the action that produced this state, when the host knows. Absent on
+     * states the host publishes from its own playback, in which case the host is the actor.
+     */
+    val lastActorId: String? = null,
+    val lastActorName: String? = null,
+    /** Devices this party currently allows, mirrored from the relay. */
+    val maxMembers: Int = 10,
 )
 
 @Immutable

@@ -54,6 +54,10 @@ class UpdateMusicTogetherPreferencesUseCase
             repository.setPort(port)
         }
 
+        suspend fun setServerUrlOverride(url: String) {
+            repository.setServerUrlOverride(url)
+        }
+
         suspend fun setAllowGuestsToAddTracks(value: Boolean) {
             repository.setAllowGuestsToAddTracks(value)
         }
@@ -85,11 +89,13 @@ class MusicTogetherSessionActionsUseCase
             displayName: String,
             port: Int,
             settings: TogetherRoomSettings,
+            maxMembers: Int = 10,
         ) {
             repository.startSession(
                 mode = mode,
                 displayName = displayName,
                 port = port,
+                maxMembers = maxMembers,
                 settings = settings,
             )
         }
@@ -131,5 +137,9 @@ class MusicTogetherSessionActionsUseCase
 
         fun transferHostOwnership(participantId: String) {
             repository.transferHostOwnership(participantId)
+        }
+
+        fun updatePartySize(maxMembers: Int) {
+            repository.updatePartySize(maxMembers)
         }
     }

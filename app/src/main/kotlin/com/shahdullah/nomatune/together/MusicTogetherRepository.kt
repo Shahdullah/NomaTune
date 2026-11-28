@@ -30,6 +30,7 @@ import com.shahdullah.nomatune.constants.TogetherDefaultPortKey
 import com.shahdullah.nomatune.constants.TogetherDisplayNameKey
 import com.shahdullah.nomatune.constants.TogetherLastJoinLinkKey
 import com.shahdullah.nomatune.constants.TogetherRequireHostApprovalToJoinKey
+import com.shahdullah.nomatune.constants.TogetherServerUrlOverrideKey
 import com.shahdullah.nomatune.constants.TogetherWelcomeShownKey
 import com.shahdullah.nomatune.playback.MusicService
 import com.shahdullah.nomatune.utils.dataStore
@@ -103,6 +104,13 @@ class MusicTogetherRepository
             }
         }
 
+        /** Stores the relay base URL, or clears it when blank. */
+        suspend fun setServerUrlOverride(url: String) {
+            context.dataStore.edit { preferences ->
+                preferences[TogetherServerUrlOverrideKey] = url.trim()
+            }
+        }
+
         suspend fun setAllowGuestsToAddTracks(value: Boolean) {
             context.dataStore.edit { preferences ->
                 preferences[TogetherAllowGuestsToAddTracksKey] = value
@@ -138,6 +146,7 @@ class MusicTogetherRepository
             displayName: String,
             port: Int,
             settings: TogetherRoomSettings,
+            maxMembers: Int = 10,
         ) {
             val service = serviceFlow.value ?: return
             when (mode) {
@@ -153,6 +162,7 @@ class MusicTogetherRepository
                     service.startTogetherOnlineHost(
                         displayName = displayName,
                         settings = settings,
+                        maxMembers = maxMembers,
                     )
                 }
             }
@@ -195,5 +205,9 @@ class MusicTogetherRepository
 
         fun transferHostOwnership(participantId: String) {
             serviceFlow.value?.transferTogetherHostOwnership(participantId)
+        }
+
+        fun updatePartySize(maxMembers: Int) {
+            serviceFlow.value?.updateTogetherPartySize(maxMembers)
         }
     }
