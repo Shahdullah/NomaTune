@@ -452,7 +452,7 @@ fun NavGraphBuilder.navigationBuilder(
         AiIntegrationSettings(navController)
     }
     composable("settings/music_together") {
-        MusicTogetherScreen(navController, scrollBehavior)
+        MusicTogetherScreen(navController)
     }
     composable("settings/lastfm") {
         LastFMSettings(navController, scrollBehavior)
