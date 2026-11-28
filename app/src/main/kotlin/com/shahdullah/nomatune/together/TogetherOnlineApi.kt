@@ -30,6 +30,8 @@ import kotlinx.serialization.json.Json
 data class TogetherOnlineCreateSessionRequest(
     val hostDisplayName: String,
     val settings: TogetherRoomSettings,
+    /** Total devices allowed, host included: 2..10. */
+    val maxMembers: Int = 10,
 )
 
 @Serializable
@@ -40,6 +42,7 @@ data class TogetherOnlineCreateSessionResponse(
     val guestKey: String,
     val wsUrl: String,
     val settings: TogetherRoomSettings,
+    val maxMembers: Int = 10,
 )
 
 @Serializable
@@ -59,6 +62,14 @@ class TogetherOnlineApiException(
     message: String,
     val statusCode: Int? = null,
     cause: Throwable? = null,
+    /**
+     * The message the relay chose, when it sent one.
+     *
+     * The relay words its refusals for people ("You have created a lot of rooms in the last
+     * hour..."), and showing that verbatim is better than mapping every status code to a
+     * generic sentence here.
+     */
+    val serverMessage: String? = null,
 ) : Exception(message, cause)
 
 class TogetherOnlineApi(
@@ -111,6 +122,9 @@ class TogetherOnlineApi(
     }
 
     private fun isRetryable(t: Throwable): Boolean {
+        // A refusal from the relay is final. Retrying a 429 would spend the caller's
+        // allowance twice on one tap and make the limit feel half as generous.
+        if (t is TogetherOnlineApiException && t.statusCode != null) return false
         val root = generateSequence(t) { it.cause }.lastOrNull() ?: t
         return root is java.net.SocketTimeoutException ||
             root is java.net.ConnectException ||
@@ -123,6 +137,21 @@ class TogetherOnlineApi(
         val error: String? = null,
         val code: String? = null,
     )
+
+    /** Builds the exception for a failed response, keeping the relay's own wording. */
+    private fun responseException(status: Int, rawBody: String): TogetherOnlineApiException {
+        val parsed =
+            runCatching { json.decodeFromString(TogetherOnlineErrorResponse.serializer(), rawBody) }
+                .getOrNull()
+                ?.error
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        return TogetherOnlineApiException(
+            message = parsed ?: errorMessageFromResponse(status, rawBody),
+            statusCode = status,
+            serverMessage = parsed,
+        )
+    }
 
     private fun errorMessageFromResponse(
         status: Int,
@@ -149,6 +178,7 @@ class TogetherOnlineApi(
     suspend fun createSession(
         hostDisplayName: String,
         settings: TogetherRoomSettings,
+        maxMembers: Int = 10,
     ): TogetherOnlineCreateSessionResponse =
         withRetry {
             val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException("Together token is missing")
@@ -158,6 +188,7 @@ class TogetherOnlineApi(
                     TogetherOnlineCreateSessionRequest(
                         hostDisplayName = hostDisplayName,
                         settings = settings,
+                        maxMembers = maxMembers.coerceIn(2, 10),
                     ),
                 )
             val resp =
@@ -168,7 +199,7 @@ class TogetherOnlineApi(
                 }
             val status = resp.status.value
             val raw = resp.bodyAsText()
-            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
+            if (status !in 200..299) throw responseException(status, raw)
             json.decodeFromString(TogetherOnlineCreateSessionResponse.serializer(), raw)
         }
 
@@ -190,7 +221,7 @@ class TogetherOnlineApi(
                 }
             val status = resp.status.value
             val raw = resp.bodyAsText()
-            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
+            if (status !in 200..299) throw responseException(status, raw)
             json.decodeFromString(TogetherOnlineResolveResponse.serializer(), raw)
         }
 }

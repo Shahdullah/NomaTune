@@ -113,6 +113,7 @@ class App : Application(), SingletonImageLoader.Factory {
             Timber.plant(com.shahdullah.nomatune.utils.GlobalLogTree())
         } catch (_: Exception) {}
 
+        seedTogetherRelayEndpoint()
         initializeCriticalSync()
         scheduleUpdateCheck()
         initializeDeferredAsync()
@@ -122,6 +123,40 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onTrimMemory(level)
         if (::youtubeiStreamRepository.isInitialized) {
             youtubeiStreamRepository.trimMemory(level)
+        }
+    }
+
+    /**
+     * Points online Together at the relay on first run.
+     *
+     * The address is deliberately NOT locked in. It used to be written into the saved
+     * override and then never touched again, which meant the server address baked into
+     * this APK was the one the app used forever. If that address ever had to move - an
+     * abusive client to cut off, a server migration - every installed phone would have
+     * needed a new build.
+     *
+     * Now the seeded value is only a first guess. [TogetherOnlineEndpoint] reads the live
+     * address from a small pointer file and follows it, so the server can be moved for
+     * everyone by editing one file. A value the user typed in Settings still wins over
+     * everything, which is what keeps that setting useful for testing.
+     */
+    private fun seedTogetherRelayEndpoint() {
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching {
+                val prefs = dataStore.data.first()
+                val hasUserChoice =
+                    prefs[com.shahdullah.nomatune.constants.TogetherServerUrlOverrideKey]
+                        ?.trim()
+                        ?.isNotBlank() == true
+                if (!hasUserChoice) {
+                    // Drop the pointer cache so the next lookup follows the pointer file
+                    // rather than a stale six-hour copy.
+                    dataStore.edit { settings ->
+                        settings.remove(com.shahdullah.nomatune.constants.TogetherOnlineEndpointCacheKey)
+                        settings.remove(com.shahdullah.nomatune.constants.TogetherOnlineEndpointLastCheckedAtKey)
+                    }
+                }
+            }.onFailure { reportException(it) }
         }
     }
 
@@ -382,6 +417,10 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     companion object {
+        /** Default relay for online Together. Change here, or override in Settings. */
+        private const val TOGETHER_RELAY_BASE_URL =
+            "https://nomatune-together.hussaini240508.workers.dev"
+
         lateinit var instance: App
             private set
 

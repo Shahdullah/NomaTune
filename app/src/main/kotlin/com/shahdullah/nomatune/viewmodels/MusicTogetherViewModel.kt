@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -114,12 +115,23 @@ sealed interface MusicTogetherDialogUiState {
     ) : MusicTogetherDialogUiState
 }
 
+enum class MusicTogetherPhase {
+    Idle,
+    Connecting,
+    Live,
+    WaitingApproval,
+    Error,
+}
+
 @Immutable
 data class MusicTogetherStatusUiModel(
     @StringRes val titleResId: Int,
     @StringRes val stateLabelResId: Int,
     val errorMessage: String?,
     @DrawableRes val iconResId: Int,
+    val phase: MusicTogetherPhase,
+    val onlineTransport: Boolean?,
+    val connectedCount: Int,
     val active: Boolean,
     val error: Boolean,
     val waitingApproval: Boolean,
@@ -131,17 +143,53 @@ data class MusicTogetherSessionShareUiModel(
     @StringRes val labelResId: Int,
     val value: String,
     val maxLines: Int,
+    /** True when [value] is a short session code rather than a link. */
+    val isCode: Boolean,
+    /** "ip:port" for a party on the same Wi-Fi, when it is known. */
+    val addressHint: String?,
 )
 
 @Immutable
+data class MusicTogetherTrackUiModel(
+    val key: String,
+    val title: String,
+    val artists: String?,
+    val thumbnailUrl: String?,
+    /** The row the party is playing right now. */
+    val current: Boolean = false,
+)
+@Immutable
+data class MusicTogetherTrackUiModels(
+    private val values: List<MusicTogetherTrackUiModel>,
+) {
+    val size: Int get() = values.size
+    val isEmpty: Boolean get() = values.isEmpty()
+
+    operator fun get(index: Int): MusicTogetherTrackUiModel = values[index]
+}
+
+@Immutable
 data class MusicTogetherPlaybackUiModel(
+    val hasRoom: Boolean,
+    val trackId: String?,
     val title: String?,
     val artists: String?,
+    val thumbnailUrl: String?,
+    val durationMs: Long,
+    val positionMs: Long,
+    val isPlaying: Boolean,
     @StringRes val playbackStateResId: Int,
     val queueSize: Int,
+    /**
+     * The party queue in the order the host is playing it, current row flagged - the same list
+     * the Queue sheet shows in ArchiveTune, so a member can see what is coming and not only
+     * the next three tracks.
+     */
+    val queue: MusicTogetherTrackUiModels = MusicTogetherTrackUiModels(emptyList()),
     val currentIndexLabel: String?,
     val shuffleEnabled: Boolean,
     val repeatMode: Int,
+    val upNext: MusicTogetherTrackUiModels,
 )
 
 @Immutable
@@ -186,6 +234,7 @@ data class MusicTogetherParticipantUiModel(
     val host: Boolean,
     val pending: Boolean,
     val connected: Boolean,
+    val isSelf: Boolean,
     val showApproveActions: Boolean,
     val showModerationActions: Boolean,
     val showTransferHostAction: Boolean,
@@ -238,6 +287,12 @@ class MusicTogetherViewModel
         private val hostModeOnline = MutableStateFlow(false)
         private val joinModeOnline = MutableStateFlow(false)
         private val dialog = MutableStateFlow<MusicTogetherDialogUiState>(MusicTogetherDialogUiState.None)
+
+        /** Host + guests, 2..10. Sent to the relay when a room is created. */
+        // The smallest party. Opening on 10 with a minus button was the confusing first
+        // screen the user saw: the value looked wrong before anything was tapped.
+        private val _partySize = MutableStateFlow(MinPartySize)
+        val partySize: StateFlow<Int> = _partySize.asStateFlow()
         private val welcomeDismissedThisSession = MutableStateFlow(false)
         private val welcomeDontShowAgain = MutableStateFlow(true)
         private val activityLog = MutableStateFlow(MusicTogetherActivityLogUiModels(emptyList()))
@@ -436,6 +491,18 @@ class MusicTogetherViewModel
             pushSettingsToActiveSession(approval = value)
         }
 
+        fun setPartySize(value: Int) {
+            val next = value.coerceIn(MinPartySize, MaxPartySize)
+            val previous = _partySize.value
+            _partySize.value = next
+            if (next == previous) return
+            // Changing the size during a party has to reach the relay, otherwise the room
+            // keeps the size it was created with and the extra guests are still refused.
+            val model = successModel() ?: return
+            if (!model.status.active || !model.host.visible) return
+            sessionActions.updatePartySize(next)
+        }
+
         fun startSession() {
             val model = successModel() ?: return
             if (!model.host.startEnabled) return
@@ -449,6 +516,7 @@ class MusicTogetherViewModel
                         allowGuestsToControlPlayback = model.host.allowGuestsToControlPlayback,
                         requireHostApprovalToJoin = model.host.requireHostApprovalToJoin,
                     ),
+                maxMembers = _partySize.value,
             )
         }
 
@@ -512,6 +580,35 @@ class MusicTogetherViewModel
             sessionActions.banParticipant(participantId)
         }
 
+        /**
+         * One entry per phone in the party.
+         *
+         * The room state also carries members who have left, phones waiting to be let in, and
+         * the same phone twice when it arrived as a guest and then took over as host. The list
+         * on screen, the "N connected" badge and the party-size checks all read the party
+         * through here, so they cannot disagree - which is how a party of two came to read
+         * "3 connected" while the list showed two rows.
+         */
+        private fun partyPhones(
+            participants: List<com.shahdullah.nomatune.together.TogetherParticipant>,
+            selfParticipantId: String,
+        ): List<com.shahdullah.nomatune.together.TogetherParticipant> =
+            participants
+                .filter { it.isConnected && !it.isPending }
+                // Fold by name, and only a real name: unnamed phones ("guest", or nothing at
+                // all) must still be one row each, so they fold by id instead.
+                .groupBy {
+                    val name = it.name.trim().lowercase()
+                    if (name.isBlank() || name == "guest") "id:${it.id}" else "name:$name"
+                }
+                .values
+                .map { sameName ->
+                    sameName.firstOrNull { it.isHost }
+                        ?: sameName.firstOrNull { it.id == selfParticipantId }
+                        ?: sameName.first()
+                }
+                .distinctBy { it.id }
+
         private fun successModel(): MusicTogetherUiModel? = (state.value as? MusicTogetherScreenState.Success)?.model
 
         private fun pushSettingsToActiveSession(
@@ -567,6 +664,35 @@ class MusicTogetherViewModel
             val isJoinedAsAcceptedGuest = isJoinedAsGuest && !isWaitingApproval
             val disableJoinUi = isHostRole || isCreatingSessionLoading || isJoinedAsGuest
             val active = state !is TogetherSessionState.Idle
+            val selfParticipantId =
+                when (state) {
+                    is TogetherSessionState.Joined -> state.selfParticipantId
+                    is TogetherSessionState.Hosting,
+                    is TogetherSessionState.HostingOnline,
+                    -> roomState?.hostId
+
+                    else -> null
+                }
+            val phase =
+                when {
+                    state is TogetherSessionState.Error -> MusicTogetherPhase.Error
+                    state == TogetherSessionState.Idle -> MusicTogetherPhase.Idle
+                    isWaitingApproval -> MusicTogetherPhase.WaitingApproval
+                    active -> MusicTogetherPhase.Live
+                    else -> MusicTogetherPhase.Connecting
+                }
+            val onlineTransport =
+                when (state) {
+                    is TogetherSessionState.Hosting,
+                    is TogetherSessionState.Joining,
+                    -> false
+
+                    is TogetherSessionState.HostingOnline,
+                    is TogetherSessionState.JoiningOnline,
+                    -> true
+
+                    else -> null
+                }
             val status =
                 MusicTogetherStatusUiModel(
                     titleResId = R.string.together_status,
@@ -589,6 +715,12 @@ class MusicTogetherViewModel
                         },
                     errorMessage = (state as? TogetherSessionState.Error)?.message,
                     iconResId = if (state is TogetherSessionState.Error) R.drawable.error else R.drawable.fire,
+                    phase = phase,
+                    onlineTransport = onlineTransport,
+                    // Phones actually in the party, counted the same way the list is built.
+                    // Counting the raw rows showed "3 connected" in a party of two, because
+                    // a phone that changed hands during a transfer is carried twice.
+                    connectedCount = partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty()).size,
                     active = active,
                     error = state is TogetherSessionState.Error,
                     waitingApproval = isWaitingApproval,
@@ -601,6 +733,8 @@ class MusicTogetherViewModel
                             labelResId = R.string.session_link,
                             value = state.joinLink,
                             maxLines = 3,
+                            isCode = false,
+                            addressHint = state.localAddressHint?.takeIf { it.isNotBlank() }?.let { "$it:${state.port}" },
                         )
 
                     is TogetherSessionState.HostingOnline ->
@@ -608,6 +742,8 @@ class MusicTogetherViewModel
                             labelResId = R.string.session_code,
                             value = state.code,
                             maxLines = 2,
+                            isCode = true,
+                            addressHint = null,
                         )
 
                     else -> null
@@ -646,9 +782,7 @@ class MusicTogetherViewModel
             val showModerationActions = state is TogetherSessionState.HostingOnline
             val participantModels =
                 MusicTogetherParticipantUiModels(
-                    roomState
-                        ?.participants
-                        .orEmpty()
+                    partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty())
                         .map { participant ->
                             MusicTogetherParticipantUiModel(
                                 id = participant.id,
@@ -656,6 +790,7 @@ class MusicTogetherViewModel
                                 host = participant.isHost,
                                 pending = participant.isPending,
                                 connected = participant.isConnected,
+                                isSelf = participant.id == selfParticipantId,
                                 showApproveActions = isHostRole && showModerationActions && participant.isPending && roomState?.settings?.requireHostApprovalToJoin == true,
                                 showModerationActions = isHostRole && showModerationActions && !participant.isHost,
                                 showTransferHostAction = isHostRole && !participant.isHost && !participant.isPending,
@@ -678,9 +813,31 @@ class MusicTogetherViewModel
 
         private fun TogetherRoomState?.toPlaybackUiModel(): MusicTogetherPlaybackUiModel {
             val track = this?.queue?.getOrNull(currentIndex)
+            val upNext =
+                if (this != null && track != null) {
+                    queue
+                        .drop(currentIndex.coerceAtLeast(0) + 1)
+                        .take(MaxUpNextTracks)
+                        .mapIndexed { offset, upcoming ->
+                            MusicTogetherTrackUiModel(
+                                key = "${currentIndex + 1 + offset}:${upcoming.id}",
+                                title = upcoming.title,
+                                artists = upcoming.artists.joinToString().takeIf { it.isNotBlank() },
+                                thumbnailUrl = upcoming.thumbnailUrl?.takeIf { it.isNotBlank() },
+                            )
+                        }
+                } else {
+                    emptyList()
+                }
             return MusicTogetherPlaybackUiModel(
+                hasRoom = this != null,
+                trackId = track?.id,
                 title = track?.title,
                 artists = track?.artists?.joinToString()?.takeIf { it.isNotBlank() },
+                thumbnailUrl = track?.thumbnailUrl?.takeIf { it.isNotBlank() },
+                durationMs = track?.durationSec?.takeIf { it > 0 }?.times(1000L) ?: 0L,
+                positionMs = this?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                isPlaying = this?.isPlaying == true && track != null,
                 playbackStateResId =
                     when {
                         this == null -> R.string.together_playback_empty
@@ -700,6 +857,19 @@ class MusicTogetherViewModel
                     },
                 shuffleEnabled = this?.shuffleEnabled ?: false,
                 repeatMode = this?.repeatMode ?: 0,
+                queue =
+                    MusicTogetherTrackUiModels(
+                        (this?.queue.orEmpty()).mapIndexed { index, track ->
+                            MusicTogetherTrackUiModel(
+                                key = "$index:${track.id}",
+                                title = track.title,
+                                artists = track.artists.joinToString().takeIf { it.isNotBlank() },
+                                thumbnailUrl = track.thumbnailUrl?.takeIf { it.isNotBlank() },
+                                current = this != null && index == currentIndex,
+                            )
+                        },
+                    ),
+                upNext = MusicTogetherTrackUiModels(upNext),
             )
         }
 
@@ -737,23 +907,47 @@ class MusicTogetherViewModel
                     )
                 }
 
-                if (sessionState is TogetherSessionState.Error && !lastStateWasError) {
+                // A dropped socket that reconnects is not an event the user caused, so it is
+                // no longer written to the log; a real failure still is.
+                val reportableError =
+                    sessionState is TogetherSessionState.Error &&
+                        !sessionState.message.contains("was cancelled", ignoreCase = true) &&
+                        !sessionState.message.contains("StandaloneCoroutine", ignoreCase = true)
+                if (reportableError && !lastStateWasError) {
                     addLog(
                         iconResId = R.drawable.error,
                         messageResId = R.string.together_activity_error,
                         args = listOf(sessionState.message.ifBlank { "" }),
                     )
                     lastStateWasError = true
-                } else if (sessionState !is TogetherSessionState.Error) {
+                } else if (sessionState !is TogetherSessionState.Error || !reportableError) {
                     lastStateWasError = false
                 }
 
                 if (currentRoomState != null) {
                     val previousRoomState = lastRoomState
-                    if (previousRoomState != null) {
+                    // The same state is re-sent by the host on a timer, and only the actor
+                    // pointer differs between two publishes of one change. Diffing those
+                    // produced a line for something that had not happened.
+                    val sameRoom =
+                        previousRoomState != null &&
+                            previousRoomState.currentIndex == currentRoomState.currentIndex &&
+                            previousRoomState.isPlaying == currentRoomState.isPlaying &&
+                            previousRoomState.queueHash == currentRoomState.queueHash &&
+                            previousRoomState.repeatMode == currentRoomState.repeatMode &&
+                            previousRoomState.shuffleEnabled == currentRoomState.shuffleEnabled &&
+                            previousRoomState.participants.map { it.id } == currentRoomState.participants.map { it.id } &&
+                            previousRoomState.lastActorId == currentRoomState.lastActorId
+                    val actorAppeared =
+                        previousRoomState != null &&
+                            currentRoomState.lastActorId != null &&
+                            previousRoomState.lastActorId != currentRoomState.lastActorId
+                    if (previousRoomState != null && (!sameRoom || actorAppeared)) {
                         appendRoomStateDiff(previousRoomState, currentRoomState)
                     }
-                    lastRoomState = currentRoomState
+                    // Keep the earlier snapshot while only the actor differs, so the change is
+                    // diffed once, against the state it actually replaced.
+                    if (!sameRoom) lastRoomState = currentRoomState
                 }
 
                 activityLog.value = MusicTogetherActivityLogUiModels(logItems.toList())
@@ -794,13 +988,31 @@ class MusicTogetherViewModel
                 addLog(
                     iconResId = R.drawable.sync,
                     messageResId = R.string.together_activity_host_transferred,
-                    args = listOf(current.actorName(current.hostId)),
+                    args = listOf(current.changeActorName()),
                 )
             }
 
-            val actor = current.actorName(current.hostId)
+            val actor = current.changeActorName()
+
+            // A guest's change reaches this device as its own new state, so the play/pause and
+            // song entries could be written twice for one action. Two entries for the same
+            // actor and the same event within a moment of each other are one action.
+            fun addOnce(
+                iconResId: Int,
+                messageResId: Int,
+                args: List<String>,
+            ) {
+                val duplicate =
+                    logItems.firstOrNull()?.let { last ->
+                        last.messageResId == messageResId &&
+                            last.args == args &&
+                            last.timestamp == DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
+                    } ?: false
+                if (!duplicate) addLog(iconResId = iconResId, messageResId = messageResId, args = args)
+            }
+
             if (previous.isPlaying != current.isPlaying) {
-                addLog(
+                addOnce(
                     iconResId = if (current.isPlaying) R.drawable.play else R.drawable.pause,
                     messageResId = if (current.isPlaying) R.string.together_activity_playback_resumed else R.string.together_activity_playback_paused,
                     args = listOf(actor),
@@ -810,7 +1022,7 @@ class MusicTogetherViewModel
             val previousTrack = previous.queue.getOrNull(previous.currentIndex)
             val currentTrack = current.queue.getOrNull(current.currentIndex)
             if (previousTrack?.id != currentTrack?.id && currentTrack != null) {
-                addLog(
+                addOnce(
                     iconResId = R.drawable.music_note,
                     messageResId = R.string.together_activity_song_changed,
                     args = listOf(actor, currentTrack.title),
@@ -840,10 +1052,37 @@ class MusicTogetherViewModel
             }
         }
 
-        private fun TogetherRoomState.actorName(participantId: String): String =
-            participants.firstOrNull { it.id == participantId }?.name
-                ?: participants.firstOrNull { it.isHost }?.name
-                ?: context.getString(R.string.together_role_host)
+        /**
+         * Name to credit for a change.
+         *
+         * Previously every playback event was credited to the host, so a guest changing the
+         * song appeared in the log as the host. The host now stamps the real actor onto the
+         * state it publishes; this falls back to the host only when no actor is known.
+         */
+        private fun TogetherRoomState.changeActorName(): String {
+            lastActorName?.takeIf { it.isNotBlank() && !it.equals("guest", ignoreCase = true) }?.let { return it }
+            lastActorId?.takeIf { it.isNotBlank() }?.let { id -> actorName(id) }?.let { return it }
+            return actorName(hostId)
+        }
+
+        /**
+         * A name for a device, never an empty one.
+         *
+         * The relay calls a phone "Guest" until it has a name, and a name that arrived as an
+         * empty string produced rows with no one in them - the empty icon before "resumed
+         * playback" in the log. A phone with no name is named by its id instead, so the row
+         * still says which device acted.
+         */
+        private fun TogetherRoomState.actorName(participantId: String): String {
+            participants
+                .firstOrNull { it.id == participantId }
+                ?.name
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("guest", ignoreCase = true) }
+                ?.let { return it }
+            return participantId.trim().takeIf { it.isNotBlank() }?.take(6)
+                ?: context.getString(R.string.together_role_guest)
+        }
 
         private fun addLog(
             @DrawableRes iconResId: Int,
@@ -898,6 +1137,13 @@ class MusicTogetherViewModel
         }
 
         private companion object {
+            /** Party size is 2..10 devices, host included. */
+            const val MinPartySize = 2
+            const val MaxPartySize = 10
+
             const val MaxActivityLogSize = 80
+
+            /** How many upcoming tracks the playback card lists. */
+            const val MaxUpNextTracks = 3
         }
     }
