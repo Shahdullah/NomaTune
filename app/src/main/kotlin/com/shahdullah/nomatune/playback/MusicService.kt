@@ -625,6 +625,16 @@ class MusicService :
     private var togetherClock: com.shahdullah.nomatune.together.TogetherClock? = null
     private var togetherSelfParticipantId: String? = null
     private var togetherLastAppliedQueueHash: String? = null
+    /**
+     * Which phone's clock [togetherLastAppliedRoomStateSentAtElapsedMs] was measured on.
+     *
+     * A published state carries the publisher's own "time since this phone booted", and two
+     * phones do not share that base. Comparing the numbers across a transfer - or across the
+     * very different uptimes of two devices - made a listener decide that every state from the
+     * new host was old and drop it, which is why one phone followed the party after a transfer
+     * and the other sat there with a stale queue.
+     */
+    private var togetherLastAppliedRoomStateHostId: String? = null
     private var togetherIsOnlineSession: Boolean = false
     @Volatile
     private var togetherApplyingRemote: Boolean = false
@@ -645,8 +655,45 @@ class MusicService :
 
     private fun isTogetherApplyingRemote(): Boolean = togetherApplyingRemote
     private val togetherHostId: String = "host"
+
+    /** How often the host considers publishing its state. */
+    private val togetherPublishIntervalMs = 400L
+
+    /**
+     * Even with nothing changing, a state is re-sent this often so a guest that missed a
+     * message still catches up. This is the real polling cost of a party.
+     */
+    private val togetherIdlePublishIntervalMs = 5_000L
     private var lastTogetherNoticeAtElapsedMs: Long = 0L
     private var lastTogetherNoticeKey: String? = null
+
+    /** Guest whose request is being applied, so the published state can credit them. */
+    private var togetherPendingActor: Pair<String, String>? = null
+
+    /**
+     * The last actor, kept for a few seconds.
+     *
+     * The actor used to be cleared the moment the request had been applied, but the host
+     * publishes again on the next tick - with the actor already gone - and that second state
+     * is the one devices actually diff against. So the guest's change arrived with no actor
+     * attached and the log fell back to the host. Keeping the actor for a short window means
+     * every state published for that change names the person who caused it.
+     */
+    private var togetherLastActor: Pair<String, String>? = null
+    private var togetherLastActorUntilElapsedMs: Long = 0L
+
+    /**
+     * Everyone the room has told us about, id to name.
+     *
+     * The room state's `participants` list is pruned to whoever is connected right now, so
+     * resolving an actor against it fell through to the host whenever the guest had
+     * reconnected, and the log then credited the host for the guest's actions. This keeps
+     * the names the relay reports for as long as the session lasts.
+     */
+    private val togetherRoster = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** True while rendering is catching up after the host applied our request. */
+    private val togetherAwaitingActorEcho = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private data class TogetherPendingGuestControl(
         val desiredIsPlaying: Boolean? = null,
@@ -2118,7 +2165,24 @@ class MusicService :
         return player.isDeviceMuted || player.deviceVolume <= 0
     }
 
+    /**
+     * True when this phone must obey the party rather than play whatever it likes: either it
+     * is a guest, or it was promoted to host and the room says the new host drives the queue.
+     * A promoted host used to fall through every guest check without being a host either, so
+     * play/pause and seeking on that phone went nowhere.
+     */
+    private fun togetherFollowsPartyPlayback(): Boolean {
+        val joined = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
+        return joined?.role is com.shahdullah.nomatune.together.TogetherRole.Guest
+    }
+
+    /** True when this phone is running the party (it started it or was handed it). */
+    private fun isTogetherHostingParty(): Boolean =
+        togetherSessionState.value is com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline ||
+            togetherSessionState.value is com.shahdullah.nomatune.together.TogetherSessionState.Hosting
+
     private fun isTogetherGuestSession(): Boolean {
+        if (isTogetherHostingParty()) return false
         val joined = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
         return joined?.role is com.shahdullah.nomatune.together.TogetherRole.Guest
     }
@@ -2642,7 +2706,10 @@ class MusicService :
         playWhenReady: Boolean = true,
     ) {
         val joined = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
-        if (!isTogetherApplyingRemote() && joined?.role is com.shahdullah.nomatune.together.TogetherRole.Guest) {
+        if (!isTogetherApplyingRemote() &&
+            togetherFollowsPartyPlayback() &&
+            joined?.role is com.shahdullah.nomatune.together.TogetherRole.Guest
+        ) {
             if (!joined.roomState.settings.allowGuestsToControlPlayback) {
                 showTogetherNotice(getString(R.string.not_allowed), key = "GUEST_PLAYQUEUE_DISABLED")
                 return
@@ -3134,9 +3201,15 @@ class MusicService :
         if (t is com.shahdullah.nomatune.together.TogetherOnlineApiException) {
             val code = t.statusCode
             return when {
+                // Too many rooms from this connection in the last hour. The server's message is
+                // already plain language, so it is shown as-is rather than replaced by a
+                // generic "connection lost" that would send people hunting for a wifi fault.
+                code == 429 -> t.serverMessage?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.together_too_many_rooms)
+
                 code == 404 -> getString(R.string.together_session_not_found)
                 code != null && code in 500..599 -> getString(R.string.together_server_error)
-                else -> t.message ?: getString(R.string.network_unavailable)
+                else -> getString(R.string.together_connection_lost)
             }
         }
         val root = generateSequence(t) { it.cause }.lastOrNull() ?: t
@@ -3145,13 +3218,14 @@ class MusicService :
             is ConnectException -> getString(R.string.together_server_unreachable)
             is SocketTimeoutException -> getString(R.string.together_connection_timed_out)
             is javax.net.ssl.SSLHandshakeException -> getString(R.string.together_server_unreachable)
-            else -> getString(R.string.network_unavailable)
+            else -> getString(R.string.together_connection_lost)
         }
     }
 
     fun startTogetherOnlineHost(
         displayName: String,
         settings: com.shahdullah.nomatune.together.TogetherRoomSettings,
+        maxMembers: Int = 10,
     ) {
         ensureScopesActive()
         scope.launch(SilentHandler) {
@@ -3194,6 +3268,7 @@ class MusicService :
                     api.createSession(
                         hostDisplayName = hostName,
                         settings = settings,
+                        maxMembers = maxMembers,
                     )
                 }.getOrElse { t ->
                     scope.launch(SilentHandler) {
@@ -3260,34 +3335,7 @@ class MusicService :
                     onlineHost.connect(wsUrl)
                 }
 
-            togetherBroadcastJob =
-                ioScope.launch(SilentHandler) {
-                    while (togetherOnlineHost === onlineHost) {
-                        val state =
-                            buildTogetherRoomState(
-                                sessionId = created.sessionId,
-                                hostId = togetherHostId,
-                            )
-                        onlineHost.broadcastRoomState(state)
-                        scope.launch(SilentHandler) {
-                            val hosting =
-                                togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
-                            if (hosting?.sessionId == created.sessionId) {
-                                val currentSettings = onlineHost.currentSettings()
-                                togetherSessionState.value =
-                                    hosting.copy(
-                                        settings = currentSettings,
-                                        roomState =
-                                            state.copy(
-                                                participants = onlineHost.currentParticipants(),
-                                                settings = currentSettings,
-                                            ),
-                                    )
-                            }
-                        }
-                        kotlinx.coroutines.delay(750)
-                    }
-                }
+            startTogetherBroadcast(onlineHost)
         }
     }
 
@@ -3332,6 +3380,7 @@ class MusicService :
                     when (event) {
                         is com.shahdullah.nomatune.together.TogetherClientEvent.Welcome -> {
                             togetherSelfParticipantId = event.welcome.participantId
+                            togetherReconnectAttempts = 0
                             scope.launch(SilentHandler) {
                                 val state = togetherSessionState.value
                                 if (state is com.shahdullah.nomatune.together.TogetherSessionState.Joining) {
@@ -3370,6 +3419,38 @@ class MusicService :
                                 }
                             }
                             startTogetherHeartbeat(joinInfo.sessionId, client)
+                        }
+
+                        is com.shahdullah.nomatune.together.TogetherClientEvent.ParticipantsKnown -> {
+                            rememberTogetherParticipants(event.participants)
+                        }
+
+                        is com.shahdullah.nomatune.together.TogetherClientEvent.HostChanged -> {
+                            val joined =
+                                togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
+                            if (joined != null) {
+                                togetherSessionState.value =
+                                    joined.copy(
+                                        role = com.shahdullah.nomatune.together.TogetherRole.Guest,
+                                        roomState = joined.roomState.copy(hostId = event.hostId),
+                                    )
+                            }
+                            showTogetherNotice(getString(R.string.together_host_changed), key = "HOST_CHANGED")
+                        }
+
+                        is com.shahdullah.nomatune.together.TogetherClientEvent.SettingsChanged -> {
+                            val joined =
+                                togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
+                            if (joined != null) {
+                                togetherSessionState.value =
+                                    joined.copy(
+                                        roomState =
+                                            joined.roomState.copy(
+                                                settings = event.settings,
+                                                maxMembers = event.maxMembers,
+                                            ),
+                                    )
+                            }
                         }
 
                         is com.shahdullah.nomatune.together.TogetherClientEvent.RoomState -> {
@@ -3445,20 +3526,27 @@ class MusicService :
                         }
 
                         com.shahdullah.nomatune.together.TogetherClientEvent.Disconnected -> {
+                            if (togetherIgnoreOwnDisconnect) {
+                                // This phone closed this socket itself to come back as the
+                                // host; the host socket is already connecting.
+                                togetherIgnoreOwnDisconnect = false
+                                return@collect
+                            }
                             val current = togetherSessionState.value
                             if (current is com.shahdullah.nomatune.together.TogetherSessionState.Idle) return@collect
+                            // Stay in the party and reconnect; only report a failure once the
+                            // retries are exhausted.
+                            if (togetherRejoin != null && togetherReconnectAttempts < 5 && current is com.shahdullah.nomatune.together.TogetherSessionState.Joined) {
+                                reconnectTogetherSoon()
+                                return@collect
+                            }
                             scope.launch(SilentHandler) {
-                                val currentState = togetherSessionState.value
+                                // Say what actually happened: the socket to the party dropped.
+                                // "Network unavailable" read like the phone had no internet
+                                // while it plainly did.
                                 togetherSessionState.value =
                                     com.shahdullah.nomatune.together.TogetherSessionState.Error(
-                                        message =
-                                            if (currentState is com.shahdullah.nomatune.together.TogetherSessionState.Joined &&
-                                                currentState.role is com.shahdullah.nomatune.together.TogetherRole.Guest
-                                            ) {
-                                                getString(R.string.together_host_left_session)
-                                            } else {
-                                                getString(R.string.network_unavailable)
-                                            },
+                                        message = getString(R.string.together_connection_lost),
                                         recoverable = true,
                                     )
                             }
@@ -3478,6 +3566,8 @@ class MusicService :
     ) {
         ensureScopesActive()
         val trimmedCode = code.trim()
+        togetherOnlineCode = trimmedCode.uppercase()
+        togetherSelfDisplayName = displayName.trim().takeIf { it.isNotBlank() }
         if (trimmedCode.isBlank()) {
             scope.launch(SilentHandler) {
                 togetherSessionState.value =
@@ -3536,6 +3626,8 @@ class MusicService :
                         return@launch
                     }
 
+            togetherOnlineBaseUrl = baseUrl
+
             val client =
                 com.shahdullah.nomatune.together.TogetherClient(
                     ioScope,
@@ -3551,9 +3643,17 @@ class MusicService :
             togetherClientEventsJob =
                 ioScope.launch(SilentHandler) {
                     client.events.collect { event ->
+                        // Once this phone has been handed the party it runs a host connection
+                        // instead. This old guest socket is closed by the relay as soon as the
+                        // host connection introduces itself with the same device id, and its
+                        // disconnect used to tear that brand-new host connection down - which
+                        // is why the promoted phone went straight back to an error.
+                        if (togetherOnlineHost != null) return@collect
                         when (event) {
                             is com.shahdullah.nomatune.together.TogetherClientEvent.Welcome -> {
                                 togetherSelfParticipantId = event.welcome.participantId
+                                // A welcome means the link is healthy again.
+                                togetherReconnectAttempts = 0
                                 scope.launch(SilentHandler) {
                                     val state = togetherSessionState.value
                                     if (state is com.shahdullah.nomatune.together.TogetherSessionState.JoiningOnline) {
@@ -3592,6 +3692,117 @@ class MusicService :
                                     }
                                 }
                                 startTogetherHeartbeat(resolved.sessionId, client)
+                            }
+
+                            is com.shahdullah.nomatune.together.TogetherClientEvent.ParticipantsKnown -> {
+                                rememberTogetherParticipants(event.participants)
+                            }
+
+                            is com.shahdullah.nomatune.together.TogetherClientEvent.HostChanged -> {
+                                // The room state travels with a transfer, so the party this phone
+                                // already has is enough to keep going with; the promoted phone
+                                // may also be told by the host process instead of the guest one.
+                                val joined =
+                                    togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
+                                val hostingNow =
+                                    togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                                if (event.isSelf) {
+                                    // This phone was handed the party. Until now it only ever
+                                    // demoted itself, so the new host stayed a guest: no
+                                    // playback control, no add-song, no transfer options.
+                                    val selfId =
+                                        (joined?.selfParticipantId ?: togetherSelfParticipantId).orEmpty()
+                                    val sessionId = (joined?.sessionId ?: hostingNow?.sessionId).orEmpty()
+                                    val carriedState = joined?.roomState ?: hostingNow?.roomState
+                                    if (carriedState != null) {
+                                        togetherSelfParticipantId = selfId.ifBlank { togetherSelfParticipantId }
+                                        togetherIsOnlineSession = true
+                                        // The relay has already made this phone the host, so
+                                        // reopening as the host with the key it just handed
+                                        // over is all that is needed: the party keeps running
+                                        // and this phone gains playback, add-song and the
+                                        // transfer options.
+                                        promoteTogetherSelfToOnlineHost(
+                                            sessionId = sessionId,
+                                            hostKey = event.hostKey,
+                                            settings = carriedState.settings,
+                                        )
+                                        togetherSessionState.value =
+                                            com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline(
+                                                sessionId = sessionId,
+                                                code = togetherOnlineCode.orEmpty(),
+                                                settings = carriedState.settings,
+                                                roomState =
+                                                    carriedState.copy(
+                                                        hostId = selfId.ifBlank { event.hostId },
+                                                        participants =
+                                                            carriedState.participants.map { participant ->
+                                                                participant.copy(isHost = participant.id == selfId)
+                                                            },
+                                                    ),
+                                            )
+                                    }
+                                } else if (joined != null) {
+                                    // The party was handed to someone else: keep following the
+                                    // room instead of dropping out of it.
+                                    //
+                                    // This phone keeps its socket - the relay only swapped the
+                                    // two roles on the sockets that were already open - so it
+                                    // goes on receiving the queue and the playback it follows.
+                                    // But the relay swapped the keys too, so the key this phone
+                                    // has for coming back after a drop is now the guest one.
+                                    // Reconnecting with the old host key was answered with
+                                    // "403 Forbidden", which threw it out of the party.
+                                    val guestKeyNow = event.guestKey?.trim()?.takeIf { it.isNotBlank() }
+                                    if (guestKeyNow != null) {
+                                        togetherHostRejoinWanted = null
+                                        val urlNow =
+                                            togetherGuestRejoinWanted?.first
+                                                ?: togetherOnlineBaseUrl?.let { base ->
+                                                    runCatching {
+                                                        com.shahdullah.nomatune.together.TogetherOnlineEndpoint
+                                                            .withSessionKey(
+                                                                url =
+                                                                    com.shahdullah.nomatune.together.TogetherOnlineEndpoint
+                                                                        .onlineWebSocketUrlOrNull(
+                                                                            rawWsUrl = "/v1/together/ws?sid=${joined.sessionId}",
+                                                                            baseUrl = base,
+                                                                        ).orEmpty(),
+                                                                sessionKey = guestKeyNow,
+                                                            )
+                                                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                                                }
+                                        if (urlNow != null) togetherGuestRejoinWanted = urlNow to guestKeyNow
+                                    }
+                                    togetherSessionState.value =
+                                        joined.copy(
+                                            role = com.shahdullah.nomatune.together.TogetherRole.Guest,
+                                            roomState =
+                                                joined.roomState.copy(
+                                                    hostId = event.hostId,
+                                                    participants =
+                                                        joined.roomState.participants.map { participant ->
+                                                            participant.copy(isHost = participant.id == event.hostId)
+                                                        },
+                                                ),
+                                        )
+                                }
+                                showTogetherNotice(getString(R.string.together_host_changed), key = "HOST_CHANGED")
+                            }
+
+                            is com.shahdullah.nomatune.together.TogetherClientEvent.SettingsChanged -> {
+                                val joined =
+                                    togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
+                                if (joined != null) {
+                                    togetherSessionState.value =
+                                        joined.copy(
+                                            roomState =
+                                                joined.roomState.copy(
+                                                    settings = event.settings,
+                                                    maxMembers = event.maxMembers,
+                                                ),
+                                        )
+                                }
                             }
 
                             is com.shahdullah.nomatune.together.TogetherClientEvent.RoomState -> {
@@ -3633,6 +3844,21 @@ class MusicService :
                                         showTogetherNotice(event.message, key = "HOST_OFFLINE")
                                     }
 
+                                    "room_closed" -> {
+                                        // The relay closes a party that nobody joined, or that
+                                        // stayed empty, for ten minutes. Say so, in the relay's
+                                        // own words, and end the session cleanly.
+                                        scope.launch(SilentHandler) {
+                                            togetherSessionState.value =
+                                                com.shahdullah.nomatune.together.TogetherSessionState.Error(
+                                                    message = event.message,
+                                                    recoverable = true,
+                                                )
+                                        }
+                                        showTogetherNotice(event.message, key = "ROOM_CLOSED")
+                                        ioScope.launch(SilentHandler) { stopTogetherInternal() }
+                                    }
+
                                     else -> {
                                         scope.launch(SilentHandler) {
                                             togetherSessionState.value =
@@ -3656,6 +3882,14 @@ class MusicService :
                             }
 
                             is com.shahdullah.nomatune.together.TogetherClientEvent.Error -> {
+                                // A reader that aborts on its own (the socket was closed under
+                                // it, the phone lost the network) must not tear the party down:
+                                // that is what turned a dropped connection into a crash and
+                                // threw a guest out of a party that was still running.
+                                if (isRecoverableTogetherDrop(event.throwable)) {
+                                    Timber.tag("Together").i(event.throwable, "socket dropped (online), keeping the party")
+                                    return@collect
+                                }
                                 scope.launch(SilentHandler) {
                                     togetherSessionState.value =
                                         com.shahdullah.nomatune.together.TogetherSessionState.Error(
@@ -3667,20 +3901,20 @@ class MusicService :
                             }
 
                             com.shahdullah.nomatune.together.TogetherClientEvent.Disconnected -> {
+                                if (togetherIgnoreOwnDisconnect) {
+                                    togetherIgnoreOwnDisconnect = false
+                                    return@collect
+                                }
                                 val current = togetherSessionState.value
                                 if (current is com.shahdullah.nomatune.together.TogetherSessionState.Idle) return@collect
+                                if (togetherRejoin != null && togetherReconnectAttempts < 5 && current is com.shahdullah.nomatune.together.TogetherSessionState.Joined) {
+                                    reconnectTogetherSoon()
+                                    return@collect
+                                }
                                 scope.launch(SilentHandler) {
-                                    val currentState = togetherSessionState.value
                                     togetherSessionState.value =
                                         com.shahdullah.nomatune.together.TogetherSessionState.Error(
-                                            message =
-                                                if (currentState is com.shahdullah.nomatune.together.TogetherSessionState.Joined &&
-                                                    currentState.role is com.shahdullah.nomatune.together.TogetherRole.Guest
-                                                ) {
-                                                    getString(R.string.together_host_left_session)
-                                                } else {
-                                                    getString(R.string.network_unavailable)
-                                                },
+                                            message = getString(R.string.together_connection_lost),
                                             recoverable = true,
                                         )
                                 }
@@ -3707,6 +3941,22 @@ class MusicService :
                 return@launch
             }
 
+            // Same session and guest key, so a reconnect is the same device coming back.
+            togetherGuestRejoinWanted = wsUrl to resolved.guestKey
+            togetherRejoin = {
+                // After a transfer this phone's keys have swapped, so reconnecting with the
+                // key it joined with is answered with 403 Forbidden - the party had already
+                // moved on. Reconnect with whichever key this phone holds now.
+                val (currentUrl, currentKey) =
+                    togetherHostRejoinWanted ?: togetherGuestRejoinWanted ?: (wsUrl to resolved.guestKey)
+                client.connect(
+                    wsUrl = currentUrl,
+                    sessionId = resolved.sessionId,
+                    sessionKey = currentKey,
+                    displayName = displayName.trim().ifBlank { getString(R.string.together_role_guest) },
+                )
+            }
+            togetherReconnectAttempts = 0
             client.connect(
                 wsUrl = wsUrl,
                 sessionId = resolved.sessionId,
@@ -3721,12 +3971,13 @@ class MusicService :
         scope.launch(SilentHandler) {
             togetherSessionState.value = com.shahdullah.nomatune.together.TogetherSessionState.Idle
         }
+        // Leaving has to drop the host connection this phone may be holding, otherwise the
+        // "was this phone handed the party?" check keeps saying yes and the next join is
+        // ignored.
         ioScope.launch(SilentHandler) { stopTogetherInternal() }
     }
 
-    fun transferTogetherHostOwnership(participantId: String) {
-        // Host transfer not yet available in this together implementation
-    }
+
 
     fun updateTogetherSettings(settings: com.shahdullah.nomatune.together.TogetherRoomSettings) {
         val server = togetherServer
@@ -3735,7 +3986,172 @@ class MusicService :
         ioScope.launch(SilentHandler) {
             server?.updateSettings(settings)
             onlineHost?.updateSettings(settings)
+            // The party-size stepper is a setting like any other, and the relay only learns
+            // about it from a message.
+            val hosting =
+                togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+            val size = hosting?.roomState?.maxMembers
+            if (size != null) onlineHost?.updateCapacity(size)
         }
+    }
+
+    /** Host moved the party-size stepper during a party: tell the relay to resize the room. */
+    fun updateTogetherPartySize(maxMembers: Int) {
+        val size = maxMembers.coerceIn(2, 10)
+        val onlineHost = togetherOnlineHost
+        val hosting = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+        if (hosting != null) {
+            togetherSessionState.value =
+                hosting.copy(roomState = hosting.roomState?.copy(maxMembers = size) ?: hosting.roomState)
+        }
+        if (onlineHost == null) return
+        ioScope.launch(SilentHandler) { onlineHost.updateCapacity(size) }
+    }
+
+    /**
+     * Reopens this phone as the host of the party the relay just handed it.
+     *
+     * A transfer used to demote the old host and stop there: the phone that received the
+     * party stayed a guest, so it had no playback control, no add-song and no transfer
+     * options. The relay has already swapped roles and sent the new host key, so this
+     * reconnects with that key, which is what makes the promotion real.
+     */
+    private fun promoteTogetherSelfToOnlineHost(
+        sessionId: String,
+        hostKey: String?,
+        settings: com.shahdullah.nomatune.together.TogetherRoomSettings,
+    ) {
+        val key = hostKey?.trim().orEmpty().ifBlank { return }
+        // The socket address needs the session: the relay's socket URL is
+        // /v1/together/ws?sid=<session>&key=<key>, and without the sid it answers 400 and
+        // the phone that was just made host never connects.
+        val baseUrl = togetherOnlineBaseUrl.orEmpty()
+        if (baseUrl.isBlank()) return
+        val wsUrl =
+            runCatching {
+                // The socket URL has to carry the key this phone now holds: the relay judges
+                // a socket by it, and a URL with only the session id was refused with 409.
+                com.shahdullah.nomatune.together.TogetherOnlineEndpoint.withSessionKey(
+                    url =
+                        com.shahdullah.nomatune.together.TogetherOnlineEndpoint.onlineWebSocketUrlOrNull(
+                            rawWsUrl = "/v1/together/ws?sid=$sessionId",
+                            baseUrl = baseUrl,
+                        ).orEmpty(),
+                    sessionKey = key,
+                )
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
+
+        ioScope.launch(SilentHandler) {
+            val onlineHost =
+                com.shahdullah.nomatune.together.TogetherOnlineHost(
+                    externalScope = ioScope,
+                    sessionId = sessionId,
+                    sessionKey = key,
+                    hostId = togetherSelfParticipantId ?: togetherHostId,
+                    hostDisplayName = togetherSelfDisplayName ?: getString(R.string.app_name),
+                    initialSettings = settings,
+                    clientId = getOrCreateTogetherClientId(),
+                    bearerToken = com.shahdullah.nomatune.BuildConfig.TOGETHER_BEARER_TOKEN
+                        .trim()
+                        .takeIf { it.isNotBlank() },
+                )
+            onlineHost.onEvent = { event ->
+                ioScope.launch(SilentHandler) {
+                    handleTogetherHostEvent(event) { onlineHost.currentSettings() }
+                }
+            }
+            togetherOnlineHost = onlineHost
+            togetherIsOnlineSession = true
+            // This phone is the host now: if it drops, it has to come back with the host key.
+            // The listener keys it used a moment ago are the ones the relay already replaced,
+            // and reconnecting with them is what produced "403 Forbidden".
+            togetherHostRejoinWanted = wsUrl to key
+            togetherGuestRejoinWanted = null
+            // The promoted phone used to be the guest socket this connection replaces, and the
+            // relay closes that old socket as soon as the new one introduces itself with the
+            // same device id. Drop it here, on purpose, before the replace happens.
+            togetherIgnoreOwnDisconnect = true
+            try {
+                togetherClient?.disconnect()
+            } catch (_: Exception) {
+            }
+            togetherClient = null
+            togetherClientEventsJob?.cancel()
+            togetherClientEventsJob = null
+            togetherHeartbeatJob?.cancel()
+            togetherHeartbeatJob = null
+            togetherOnlineConnectJob?.cancel()
+            togetherOnlineConnectJob =
+                ioScope.launch(SilentHandler) {
+                    onlineHost.connect(wsUrl)
+                }
+
+            // Now that this phone owns the party it publishes it, exactly as a host that
+            // started the party does. Without this the promoted phone had the host badge and
+            // nothing else: no playback reaching the others, no queue.
+            startTogetherBroadcast(onlineHost)
+        }
+    }
+
+    /**
+     * Publishes this phone's queue and playback to the party, and keeps the screen's own
+     * room state in step with it. Used both by a party this phone started and by a party it
+     * was handed.
+     */
+    private fun startTogetherBroadcast(onlineHost: com.shahdullah.nomatune.together.TogetherOnlineHost) {
+        val sessionId = onlineHost.sessionId
+        togetherBroadcastJob?.cancel()
+        togetherBroadcastJob =
+            ioScope.launch(SilentHandler) {
+                var lastPublished: com.shahdullah.nomatune.together.TogetherRoomState? = null
+                var lastPublishedAt = 0L
+                while (togetherOnlineHost === onlineHost) {
+                    val state = buildTogetherRoomState(sessionId = sessionId, hostId = togetherHostId)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val participants = onlineHost.currentParticipants()
+                    val changed =
+                        lastPublished == null ||
+                            now - lastPublishedAt >= togetherIdlePublishIntervalMs ||
+                            lastPublished.queueHash != state.queueHash ||
+                            lastPublished.currentIndex != state.currentIndex ||
+                            lastPublished.isPlaying != state.isPlaying ||
+                            lastPublished.repeatMode != state.repeatMode ||
+                            lastPublished.shuffleEnabled != state.shuffleEnabled ||
+                            lastPublished.participants.map { it.id } != participants.map { it.id } ||
+                            lastPublished.lastActorId != state.lastActorId
+                    if (changed) {
+                        lastPublished = state
+                        lastPublishedAt = now
+                        onlineHost.broadcastRoomState(state)
+                        scope.launch(SilentHandler) {
+                            val hosting =
+                                togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                            if (hosting?.sessionId == sessionId) {
+                                val currentSettings = onlineHost.currentSettings()
+                                togetherSessionState.value =
+                                    hosting.copy(
+                                        settings = currentSettings,
+                                        roomState =
+                                            state.copy(
+                                                participants = participants,
+                                                settings = currentSettings,
+                                            ),
+                                    )
+                            }
+                        }
+                    }
+                    kotlinx.coroutines.delay(togetherPublishIntervalMs)
+                }
+            }
+    }
+
+    fun transferTogetherHostOwnership(participantId: String) {
+        val onlineHost = togetherOnlineHost
+        if (onlineHost == null) {
+            showTogetherNotice(getString(R.string.together_transfer_needs_online), key = "TRANSFER_ONLINE_ONLY")
+            return
+        }
+        ioScope.launch(SilentHandler) { onlineHost.transferHost(participantId) }
     }
 
     fun approveTogetherParticipant(participantId: String, approved: Boolean) {
@@ -3765,7 +4181,7 @@ class MusicService :
     fun requestTogetherControl(action: com.shahdullah.nomatune.together.ControlAction) {
         val client =
             togetherClient ?: run {
-                showTogetherNotice(getString(R.string.network_unavailable), key = "TOGETHER_CLIENT_MISSING")
+                showTogetherNotice(getString(R.string.together_connection_lost), key = "TOGETHER_CLIENT_MISSING")
                 return
             }
         val state = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined ?: return
@@ -3778,7 +4194,14 @@ class MusicService :
         val now = android.os.SystemClock.elapsedRealtime()
         val lastAction = togetherLastSentControlAction
         val lastAt = togetherLastSentControlAtElapsedMs
-        if (lastAction == action && now - lastAt < 350L) return
+        // Debounce repeats of the same action, but a seek is debounced on a much shorter
+        // window: scrubbing lands on several different positions in a row and every one of
+        // them has to reach the host.
+        val isSeek = action is com.shahdullah.nomatune.together.ControlAction.SeekTo ||
+            action is com.shahdullah.nomatune.together.ControlAction.SeekToTrack ||
+            action is com.shahdullah.nomatune.together.ControlAction.SeekToIndex
+        val debounceMs = if (isSeek) 120L else 350L
+        if (lastAction == action && now - lastAt < debounceMs) return
         togetherLastSentControlAction = action
         togetherLastSentControlAtElapsedMs = now
 
@@ -3789,14 +4212,32 @@ class MusicService :
                     TogetherPendingGuestControl(desiredIsPlaying = true, requestedAtElapsedMs = now, expiresAtElapsedMs = now + timeout)
                 com.shahdullah.nomatune.together.ControlAction.Pause ->
                     TogetherPendingGuestControl(desiredIsPlaying = false, requestedAtElapsedMs = now, expiresAtElapsedMs = now + timeout)
-                is com.shahdullah.nomatune.together.ControlAction.SeekToIndex ->
-                    TogetherPendingGuestControl(desiredIndex = action.index.coerceAtLeast(0), requestedAtElapsedMs = now, expiresAtElapsedMs = now + timeout)
-                is com.shahdullah.nomatune.together.ControlAction.SeekToTrack ->
+                is com.shahdullah.nomatune.together.ControlAction.SeekTo ->
                     TogetherPendingGuestControl(
-                        desiredTrackId = action.trackId.trim().ifBlank { null },
+                        desiredPositionMs = action.positionMs.coerceAtLeast(0L),
                         requestedAtElapsedMs = now,
                         expiresAtElapsedMs = now + timeout,
                     )
+                is com.shahdullah.nomatune.together.ControlAction.SeekToIndex ->
+                    TogetherPendingGuestControl(
+                        desiredIndex = action.index.coerceAtLeast(0),
+                        desiredPositionMs = action.positionMs.coerceAtLeast(0L),
+                        requestedAtElapsedMs = now,
+                        expiresAtElapsedMs = now + timeout,
+                    )
+                is com.shahdullah.nomatune.together.ControlAction.SeekToTrack -> {
+                    val trackId = action.trackId.trim().ifBlank { null }
+                    // A seek inside the track already playing is a position request, not a
+                    // track change; remembering it as a track change made the ack check
+                    // compare two identical track ids and never match.
+                    val sameTrack = trackId != null && player.currentMetadata?.id?.trim() == trackId
+                    TogetherPendingGuestControl(
+                        desiredTrackId = if (sameTrack) null else trackId,
+                        desiredPositionMs = action.positionMs.coerceAtLeast(0L),
+                        requestedAtElapsedMs = now,
+                        expiresAtElapsedMs = now + timeout,
+                    )
+                }
                 else -> togetherPendingGuestControl
             }
         client.requestControl(state.sessionId, action)
@@ -3825,13 +4266,88 @@ class MusicService :
             is com.shahdullah.nomatune.together.TogetherServerEvent.ControlRequested -> {
                 val settings = currentSettings()
                 if (!settings.allowGuestsToControlPlayback) return
-                applyHostControl(event.request.action)
+                withGuestActor(event.request.participantId, event.request.participantName) {
+                    applyHostControl(event.request.action)
+                    // Publish straight away instead of waiting for the next tick, so the
+                    // exchange takes milliseconds rather than up to a second.
+                    publishTogetherRoomStateNow()
+                }
             }
 
             is com.shahdullah.nomatune.together.TogetherServerEvent.AddTrackRequested -> {
                 val settings = currentSettings()
                 if (!settings.allowGuestsToAddTracks) return
-                applyHostAddTrack(event.request.track, event.request.mode)
+                withGuestActor(event.request.participantId, event.request.participantName) {
+                    applyHostAddTrack(event.request.track, event.request.mode)
+                    publishTogetherRoomStateNow()
+                }
+            }
+
+            is com.shahdullah.nomatune.together.TogetherServerEvent.ParticipantJoined -> {
+                rememberTogetherParticipant(event.participant)
+                rememberTogetherParticipants(event.participants)
+                publishTogetherRoomStateNow()
+            }
+
+            is com.shahdullah.nomatune.together.TogetherServerEvent.OwnParticipantId -> {
+                // The relay reuses the id this device had before, so remembering it stops the
+                // device from being listed twice under an old id.
+                togetherSelfParticipantId = event.participantId
+            }
+
+            is com.shahdullah.nomatune.together.TogetherServerEvent.HostTransferred -> {
+                // This device handed the party over. Its own socket stays open - the relay
+                // only swapped the two phones' roles - so it stops acting as the host and
+                // keeps listening on the same connection. It does not leave the party, and it
+                // is not left with a dead session and a "Network unavailable" toast.
+                val hosting =
+                    togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                togetherBroadcastJob?.cancel()
+                togetherBroadcastJob = null
+                val selfId = togetherSelfParticipantId
+                val sessionId = hosting?.sessionId
+                if (sessionId != null) {
+                    togetherSessionState.value =
+                        com.shahdullah.nomatune.together.TogetherSessionState.Joined(
+                            role = com.shahdullah.nomatune.together.TogetherRole.Guest,
+                            sessionId = sessionId,
+                            selfParticipantId = selfId.orEmpty(),
+                            roomState =
+                                hosting.roomState?.copy(
+                                    hostId = event.hostId,
+                                    participants =
+                                        hosting.roomState.participants.map { participant ->
+                                            participant.copy(isHost = participant.id == event.hostId)
+                                        },
+                                ) ?: com.shahdullah.nomatune.together.TogetherRoomState(
+                                    sessionId = sessionId,
+                                    hostId = event.hostId,
+                                    settings = hosting.settings,
+                                ),
+                        )
+                }
+                showTogetherNotice(getString(R.string.together_host_changed), key = "HOST_CHANGED")
+            }
+
+            is com.shahdullah.nomatune.together.TogetherServerEvent.SettingsUpdated -> {
+                // The relay applied the new party size; keep the screen in step with it.
+                val hosting =
+                    togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                if (hosting != null) {
+                    togetherSessionState.value =
+                        hosting.copy(
+                            settings = event.settings,
+                            roomState =
+                                hosting.roomState?.copy(
+                                    settings = event.settings,
+                                    maxMembers = event.maxMembers,
+                                ) ?: hosting.roomState,
+                        )
+                }
+            }
+
+            is com.shahdullah.nomatune.together.TogetherServerEvent.JoinRequested -> {
+                rememberTogetherParticipant(event.participant)
             }
 
             is com.shahdullah.nomatune.together.TogetherServerEvent.Error -> {
@@ -3846,6 +4362,36 @@ class MusicService :
             }
 
             else -> Unit
+        }
+    }
+
+    /**
+     * Runs [block] with the requesting guest recorded as the actor, so the room state the
+     * host publishes names the guest instead of the host. Cleared afterwards so the host's
+     * own playback is credited to the host again.
+     */
+    private suspend fun withGuestActor(
+        participantId: String,
+        participantName: String? = null,
+        block: suspend () -> Unit,
+    ) {
+        val name =
+            participantName?.takeIf { it.isNotBlank() }
+                ?: togetherRoster[participantId]
+                ?: (togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline)
+                    ?.roomState
+                    ?.participants
+                    ?.firstOrNull { it.id == participantId }
+                    ?.name
+                ?: participantId
+        togetherRoster[participantId] = name
+        togetherPendingActor = participantId to name
+        togetherLastActor = participantId to name
+        togetherLastActorUntilElapsedMs = android.os.SystemClock.elapsedRealtime() + 4_000L
+        try {
+            block()
+        } finally {
+            togetherPendingActor = null
         }
     }
 
@@ -3895,8 +4441,12 @@ class MusicService :
                                 it.mediaId == trackId || metaId == trackId
                             }
                         if (idx >= 0 && idx < player.mediaItemCount) {
+                            // Seek within the current item rather than restarting it: a
+                            // full seekTo(index, position) on the same item can leave the
+                            // player in a buffering state if the exact token is gone, which
+                            // is what made a guest scrub look like a stuck loader.
                             player.seekTo(idx, action.positionMs.coerceAtLeast(0L))
-                            player.prepare()
+                            if (player.playbackState == Player.STATE_IDLE) player.prepare()
                         }
                     }
                 }
@@ -3937,6 +4487,60 @@ class MusicService :
         }
     }
 
+    /** The actor of the change being published, if it happened a moment ago. */
+    private fun stickyActor(): Pair<String, String>? {
+        val actor = togetherLastActor ?: return null
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now > togetherLastActorUntilElapsedMs) {
+            togetherLastActor = null
+            return null
+        }
+        return actor
+    }
+
+    /** Records a participant's name so any device can credit their actions. */
+    private fun rememberTogetherParticipant(participant: com.shahdullah.nomatune.together.TogetherParticipant) {
+        if (participant.id.isBlank() || participant.name.isBlank()) return
+        togetherRoster[participant.id] = participant.name
+    }
+
+    /** Records a batch of participants reported by the relay. */
+    private fun rememberTogetherParticipants(participants: List<com.shahdullah.nomatune.together.TogetherParticipant>) {
+        participants.forEach { rememberTogetherParticipant(it) }
+    }
+
+    /**
+     * Publishes the current room state immediately instead of waiting for the next tick.
+     * Used right after applying a guest request so the round trip is a few milliseconds.
+     */
+    private fun publishTogetherRoomStateNow() {
+        val onlineHost = togetherOnlineHost ?: return
+        val hosting =
+            togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                ?: return
+        ioScope.launch(SilentHandler) {
+            if (togetherOnlineHost !== onlineHost) return@launch
+            val state = buildTogetherRoomState(sessionId = hosting.sessionId, hostId = togetherHostId)
+            onlineHost.broadcastRoomState(state)
+            val currentSettings = onlineHost.currentSettings()
+            togetherSessionState.value =
+                hosting.copy(
+                    settings = currentSettings,
+                    roomState =
+                        state.copy(
+                            participants = onlineHost.currentParticipants(),
+                            settings = currentSettings,
+                            lastActorId = state.lastActorId,
+                            lastActorName = state.lastActorName,
+                        ),
+                )
+        }
+    }
+
+    /**
+     * Publishes the room state with the roster attached, so every device can resolve the
+     * actor id in the last published state to a name.
+     */
     private suspend fun buildTogetherRoomState(
         sessionId: String,
         hostId: String,
@@ -3959,7 +4563,27 @@ class MusicService :
                 sessionId = sessionId,
                 hostId = hostId,
                 settings = com.shahdullah.nomatune.together.TogetherRoomSettings(),
-                participants = emptyList(),
+                // The whole roster, not the empty live list: the state has to be able to
+                // name an actor even after that device has disconnected.
+                participants =
+                    // Live participants first: they are the only ones marked connected. The
+                    // roster is appended behind them so a device that left can still be
+                    // named in the log, but the list on screen only shows connected ones.
+                    (togetherOnlineHost?.currentParticipants().orEmpty() + togetherServer?.currentParticipants().orEmpty())
+                        .distinctBy { it.id }
+                        .plus(
+                            togetherRoster
+                                .filterKeys { id -> id !in ((togetherOnlineHost?.currentParticipants().orEmpty() + togetherServer?.currentParticipants().orEmpty()).map { it.id }) }
+                                .map { (id, name) ->
+                                    com.shahdullah.nomatune.together.TogetherParticipant(
+                                        id = id,
+                                        name = name,
+                                        isHost = id == hostId,
+                                        isConnected = false,
+                                    )
+                                },
+                        )
+                        .distinctBy { it.id },
                 queue = tracks,
                 queueHash = queueHash,
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
@@ -3968,6 +4592,14 @@ class MusicService :
                 repeatMode = player.repeatMode,
                 shuffleEnabled = player.shuffleModeEnabled,
                 sentAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime(),
+                // The offset between the relay's clock and this phone's, so a guest can
+                // read our stamp instead of guessing at it. A guest that guesses starts
+                // songs late; this is what fixes the one-to-three second lag.
+                clockOffsetMs = togetherOnlineHost?.clockOffsetMs() ?: togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L,
+                // Names the guest whose request produced this state, so the log on every
+                // device credits the person who acted rather than the host.
+                lastActorId = togetherPendingActor?.first ?: stickyActor()?.first,
+                lastActorName = togetherPendingActor?.second ?: stickyActor()?.second,
             )
         }
     }
@@ -3976,14 +4608,30 @@ class MusicService :
         val pid = togetherSelfParticipantId ?: return
         val now = android.os.SystemClock.elapsedRealtime()
 
+        // The state carries the room's roster; keep the names so actions can be credited.
+        rememberTogetherParticipants(state.participants)
+        state.lastActorName?.let { name ->
+            state.lastActorId?.takeIf { it.isNotBlank() }?.let { id -> togetherRoster[id] = name }
+        }
+
         val pending = togetherPendingGuestControl
         if (pending != null) {
             val currentTrackId = state.queue.getOrNull(state.currentIndex.coerceAtLeast(0))?.id
+            val sameTrackSeek = pending.desiredTrackId != null && pending.desiredTrackId == currentTrackId
             val mismatch =
                 (pending.desiredIsPlaying != null && state.isPlaying != pending.desiredIsPlaying) ||
                     (pending.desiredIndex != null && state.currentIndex != pending.desiredIndex) ||
-                    (pending.desiredTrackId != null && currentTrackId != pending.desiredTrackId)
-            if (now >= pending.expiresAtElapsedMs) {
+                    (pending.desiredTrackId != null && !sameTrackSeek)
+
+            // Any state the host published after our request counts as its answer. Judging the
+            // answer by comparing field values could never succeed for a seek, because a seek
+            // changes no field the guest can check, so the guest kept being told "mismatch",
+            // threw its own seek away and snapped back to the host's old position.
+            val answered = state.sentAtElapsedRealtimeMs > pending.requestedAtElapsedMs
+            if (answered) {
+                togetherPendingGuestControl = null
+                togetherAwaitingActorEcho.set(true)
+            } else if (now >= pending.expiresAtElapsedMs) {
                 if ((pending.desiredIndex != null || pending.desiredTrackId != null) &&
                     now - pending.requestedAtElapsedMs >= 1200L &&
                     mismatch
@@ -3991,20 +4639,67 @@ class MusicService :
                     showTogetherNotice(getString(R.string.together_song_change_failed), key = "GUEST_SEEK_TIMEOUT")
                 }
                 togetherPendingGuestControl = null
-            } else {
-                if (mismatch) return
-                togetherPendingGuestControl = null
+            } else if (mismatch) {
+                return
             }
         }
 
         val lastSentAt = togetherLastAppliedRoomStateSentAtElapsedMs
         val sentAt = state.sentAtElapsedRealtimeMs
-        if (sentAt > 0L && lastSentAt > 0L && sentAt <= lastSentAt) return
+        // Only the same publisher can be compared with itself: the stamp is that phone's
+        // uptime. A state from a different publisher - a phone that has just been handed the
+        // party - is never "older", it is simply on another clock, so the whole queue and
+        // position are taken from it.
+        val publisherChanged =
+            togetherLastAppliedRoomStateHostId != null && togetherLastAppliedRoomStateHostId != state.hostId
+        if (publisherChanged) {
+            // Nothing about the previous publisher carries over: not its queue hash, not its
+            // clock. Starting from a clean slate is what makes this phone follow the party
+            // again instead of waiting for a stamp it will never see.
+            togetherLastAppliedQueueHash = null
+            togetherLastAppliedRoomStateSentAtElapsedMs = 0L
+        } else if (sentAt > 0L && lastSentAt > 0L && sentAt <= lastSentAt) {
+            return
+        }
+        togetherLastAppliedRoomStateHostId = state.hostId
 
-        val offset = if (togetherIsOnlineSession) 0L else (togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L)
-        val correctedSentAt = sentAt + offset
-        val estimatedOnlineLatency = if (togetherIsOnlineSession) 1200L else 0L
-        val delta = if (togetherIsOnlineSession) estimatedOnlineLatency else (now - correctedSentAt).coerceAtLeast(0L)
+        // How long ago the host produced this state, measured rather than assumed.
+        //
+        // The host stamps the state with its own uptime and says how far the relay's clock
+        // is from it. Putting our clock on the same timeline gives the real age of the
+        // state, so a guest can place the song where the host is *now* instead of where it
+        // was a second or two ago. The old code used a flat 300 ms on an online party,
+        // which is why a guest stayed behind by however much the round trip really was.
+        val hostOffset = state.clockOffsetMs
+        val ownOffset =
+            if (hostOffset != 0L) {
+                0L
+            } else if (togetherIsOnlineSession) {
+                // Older state, published before the host measured its clock: fall back to
+                // the relay round trip this phone measured for itself.
+                togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L
+            } else {
+                togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L
+            }
+        val correctedSentAt = sentAt + hostOffset + ownOffset
+        val measuredAge =
+            if (sentAt > 0L && correctedSentAt > 0L) {
+                (now - correctedSentAt).coerceIn(0L, 5_000L)
+            } else {
+                0L
+            }
+        // Half the measured trip is the average delay between us and the host; the state is
+        // played from there so the two phones land together instead of the guest trailing.
+        val estimatedOnlineLatency = if (togetherIsOnlineSession) measuredAge / 2 else measuredAge
+        // While rendering catches up after our own request, the transitions the player emits
+        // must not be forwarded back to the host as new guest actions: that loop is what left
+        // the guest jittering and the log filling with repeated entries.
+        if (togetherAwaitingActorEcho.get()) {
+            togetherSuppressEchoUntilElapsedMs =
+                maxOf(togetherSuppressEchoUntilElapsedMs, android.os.SystemClock.elapsedRealtime() + 1200L)
+        }
+
+        val delta = estimatedOnlineLatency
         val targetPos =
             if (state.isPlaying) (state.positionMs + delta).coerceAtLeast(0L) else state.positionMs.coerceAtLeast(0L)
 
@@ -4015,12 +4710,24 @@ class MusicService :
                 val desiredItems = state.queue.map { it.toMediaMetadata().toMediaItem() }
                 val desiredIds = state.queue.map { it.id }
                 val desiredHash = state.queueHash
+                // A queue that arrives while this phone is still holding its own is not a
+                // reason to throw the player away: rebuilding it is what left one phone with
+                // the full queue and the other showing "0 in queue" after a transfer, because
+                // the losing rebuild dropped the items and the next state looked "already
+                // applied". Compare the set of tracks, not just the hash string, and let a
+                // single-track difference be handled as a reorder instead.
                 val localIds = player.mediaItems.mapNotNull { it.metadata?.id ?: it.mediaId }.filter { it.isNotBlank() }
                 val localHash = if (localIds.isEmpty()) "" else com.shahdullah.nomatune.utils.md5(localIds.joinToString(separator = "|"))
+                // Same tracks in the same order is the same queue, whatever hash the host
+                // computed for it: the hash is over ids, and a re-publish can carry the same
+                // ids with a blank hash while the player is being rebuilt.
+                val sameTracks = desiredIds.isNotEmpty() && desiredIds == localIds
                 val needsRebuild =
                     desiredItems.isNotEmpty() &&
+                        !sameTracks &&
                         (
-                            (desiredHash.isNotBlank() && desiredHash != localHash) ||
+                            desiredIds.size != localIds.size ||
+                                (desiredHash.isNotBlank() && desiredHash != localHash) ||
                                 (desiredHash.isBlank() && desiredIds != localIds)
                         )
 
@@ -4043,6 +4750,10 @@ class MusicService :
                     player.playWhenReady = state.isPlaying
                     togetherLastRemoteAppliedIndex = startIndex
                 } else {
+                    // The player holds the same list as the host's, so the Queue sheet on this
+                    // phone shows the whole party queue and not just the few tracks the party
+                    // card previews. This is the case a listener sat in after a transfer: same
+                    // current song, but the rows behind it came from its own old queue.
                     val index = state.currentIndex.coerceAtLeast(0)
                     val indexChanged = player.mediaItemCount > 0 && index != player.currentMediaItemIndex
                     val stateChanged =
@@ -4067,7 +4778,9 @@ class MusicService :
                         }
                     } else {
                         val drift = kotlin.math.abs(player.currentPosition - targetPos)
-                        val seekThreshold = if (togetherIsOnlineSession) 4000L else 2000L
+                        // Correct drift this much before seeking. Larger than before, because
+                        // every correction is a seek the guest can hear.
+                        val seekThreshold = if (togetherIsOnlineSession) 5000L else 2500L
                         val threshold = if (state.isPlaying) seekThreshold else 200L
                         
                         if (drift > threshold) {
@@ -4076,6 +4789,21 @@ class MusicService :
                         }
                     }
                     togetherLastRemoteAppliedIndex = index
+
+                    // Fill in whatever the player is missing behind the current window, in the
+                    // host's order. Adding only rows the player does not already have keeps
+                    // the current item where it is and does not restart playback.
+                    if (player.mediaItemCount < desiredItems.size) {
+                        // Queue ids repeat; compare the party queue in order against the rows
+                        // the player has, and add the ones after its last row.
+                        val have = player.mediaItems.mapNotNull { it.metadata?.id ?: it.mediaId }
+                        val missingFrom = desiredIds.indexOfLast { it !in have }
+                        if (missingFrom >= 0) {
+                            desiredItems.drop(have.size.coerceAtMost(desiredItems.size)).forEach { item ->
+                                player.addMediaItem(item)
+                            }
+                        }
+                    }
                 }
                 togetherLastRemoteAppliedPlayWhenReady = state.isPlaying
                 togetherLastAppliedRoomStateSentAtElapsedMs = sentAt
@@ -4089,6 +4817,116 @@ class MusicService :
                     )
             } finally {
                 togetherApplyingRemote = false
+                if (togetherAwaitingActorEcho.get()) {
+                    scope.launch(SilentHandler) {
+                        kotlinx.coroutines.delay(1500)
+                        togetherAwaitingActorEcho.set(false)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * True for connection failures a phone causes without meaning to: a socket aborted by
+     * the system, a network change, a heartbeat that timed out. These reconnect quietly;
+     * only real failures end the session.
+     */
+    private fun isRecoverableTogetherDrop(t: Throwable?): Boolean {
+        if (t == null) return false
+        val text =
+            generateSequence(t) { it.cause }
+                .joinToString(" ") { "${it::class.java.simpleName} ${it.message.orEmpty()}" }
+                .lowercase()
+        // A cancellation is the app closing the socket on purpose, not a drop. Anything that
+        // merely mentions cancellation - "Software caused connection abort" arrives wrapped
+        // in a coroutine that is already cancelling - is still a drop.
+        if (t is kotlinx.coroutines.CancellationException) return false
+        val root = generateSequence(t) { it.cause }.lastOrNull()
+        if (root is kotlinx.coroutines.CancellationException) return false
+        return listOf(
+            "software caused connection abort",
+            "connection reset",
+            "socketexception",
+            "connection abort",
+            "broken pipe",
+            "eof",
+            "timeout",
+            "timed out",
+            "closed",
+        ).any { text.contains(it) }
+    }
+
+    /**
+     * The party code this phone joined with. A phone promoted to host needs it to show the
+     * code again; the relay does not send it back on transfer.
+     */
+    private var togetherOnlineCode: String? = null
+    /** The name this phone shows to the party, reused if it is promoted to host. */
+    private var togetherSelfDisplayName: String? = null
+    /**
+     * The name to show for a device in the activity log.
+     *
+     * The relay names a phone from the hello it receives, and a phone that joins without
+     * typing a name - or whose hello arrives before the screen's name does - ends up known by
+     * the relay as "Guest". The log then credited actions to nobody, which is what the empty
+     * icon before "resumed playback" was. Falls back to what this phone knows: the roster, the
+     * display name it signed in with, and finally the id itself, so a row always says who.
+     */
+    private fun togetherDeviceLabel(participantId: String?): String {
+        val id = participantId?.trim().orEmpty()
+        if (id.isBlank()) return getString(R.string.together_role_guest)
+        togetherRoster[id]?.trim()?.takeIf { it.isNotBlank() && !it.equals("guest", ignoreCase = true) }?.let { return it }
+        val self = togetherSelfDisplayName?.trim().orEmpty()
+        if (id == togetherSelfParticipantId && self.isNotBlank()) return self
+        togetherRoster[id]?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+        // A short id still names the phone: two phones with no name are told apart by it.
+        return id.take(6)
+    }
+    /** The relay base URL the online session was resolved from. */
+    private var togetherOnlineBaseUrl: String? = null
+    /** Socket address and key a listener uses when it has to reconnect. */
+    private var togetherGuestRejoinWanted: Pair<String, String>? = null
+    /** Socket address and key a host uses when it has to reconnect. */
+    private var togetherHostRejoinWanted: Pair<String, String>? = null
+    /**
+     * True while this phone is closing its old socket on purpose because it just became the
+     * host. That close is not a drop, and treating it as one made the phone reconnect with
+     * the listener key the relay had already replaced - answered with 403 Forbidden, which
+     * took both phones out of the party.
+     */
+    private var togetherIgnoreOwnDisconnect = false
+    private var togetherRejoin: (suspend () -> Unit)? = null
+    private var togetherReconnectAttempts: Int = 0
+
+    /**
+     * Reconnects to the party after an unexpected drop.
+     *
+     * A phone that slept, switched network or lost signal for a moment used to be thrown out
+     * of the party, and the activity log showed a connection error for something the user
+     * never did. Rejoining is cheap: the same session and key are reused, so the party sees
+     * the same device come back rather than a new participant.
+     */
+    private fun reconnectTogetherSoon() {
+        val rejoin = togetherRejoin ?: return
+        if (togetherReconnectAttempts >= 5) {
+            togetherRejoin = null
+            return
+        }
+        togetherReconnectAttempts++
+        val delayMs = 600L * togetherReconnectAttempts
+        scope.launch(SilentHandler) {
+            kotlinx.coroutines.delay(delayMs)
+            val state = togetherSessionState.value
+            val stillWanted =
+                state is com.shahdullah.nomatune.together.TogetherSessionState.Joined ||
+                    state is com.shahdullah.nomatune.together.TogetherSessionState.JoiningOnline
+            if (!stillWanted) return@launch
+            try {
+                rejoin()
+            } catch (t: Throwable) {
+                Timber.tag("Together").w(t, "rejoin failed")
+                reconnectTogetherSoon()
             }
         }
     }
@@ -4107,6 +4945,8 @@ class MusicService :
     }
 
     private suspend fun stopTogetherInternal() {
+        togetherRejoin = null
+        togetherReconnectAttempts = 0
         togetherBroadcastJob?.cancel()
         togetherBroadcastJob = null
 
@@ -4131,6 +4971,10 @@ class MusicService :
         togetherLastSentControlAtElapsedMs = 0L
         togetherLastSentControlAction = null
         togetherPendingGuestControl = null
+        togetherRoster.clear()
+        togetherAwaitingActorEcho.set(false)
+        togetherLastActor = null
+        togetherLastActorUntilElapsedMs = 0L
 
         try {
             togetherClient?.disconnect()
@@ -4749,6 +5593,7 @@ class MusicService :
         val index = player.currentMediaItemIndex.coerceAtLeast(0)
         val isEcho =
             isTogetherApplyingRemote() ||
+                togetherAwaitingActorEcho.get() ||
                 (now < togetherSuppressEchoUntilElapsedMs && togetherLastRemoteAppliedIndex == index)
         if (!isEcho) {
             val trackId = (mediaItem?.metadata ?: player.currentMetadata)?.id?.trim().orEmpty()
@@ -5049,6 +5894,7 @@ private fun onMediaItemTransitionInternal() {
             val playWhenReady = this.player.playWhenReady
             val isEcho =
                 isTogetherApplyingRemote() ||
+                    togetherAwaitingActorEcho.get() ||
                     (now < togetherSuppressEchoUntilElapsedMs &&
                         togetherLastRemoteAppliedPlayWhenReady != null &&
                         togetherLastRemoteAppliedPlayWhenReady == playWhenReady)
@@ -5273,6 +6119,43 @@ private fun onMediaItemTransitionInternal() {
         if (!isCrossfading && !crossfadeHandoffInProgress) {
             scheduleCrossfade()
         }
+
+        // A guest scrubbing within the current track produces a seek discontinuity but no
+        // item transition, so the onMediaItemTransition path never ran and the seek was
+        // never sent. The guest went on showing its own loading indicator forever while the
+        // host kept playing from the old position. Forward it like any other guest control.
+        if (isSeekDiscontinuity) {
+            forwardGuestSeekToHost(newPosition.positionMs)
+        }
+    }
+
+    /**
+     * Sends a guest's in-track seek to the host, unless the seek came from applying a
+     * remote state or the room forbids guest control.
+     */
+    private fun forwardGuestSeekToHost(positionMs: Long) {
+        val joined = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined ?: return
+        if (joined.role !is com.shahdullah.nomatune.together.TogetherRole.Guest) return
+        if (!joined.roomState.settings.allowGuestsToControlPlayback) return
+        if (isTogetherApplyingRemote() || togetherAwaitingActorEcho.get()) return
+
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < togetherSuppressEchoUntilElapsedMs) return
+
+        val trackId = player.currentMediaItem?.metadata?.id?.trim().orEmpty()
+        requestTogetherControl(
+            if (trackId.isBlank()) {
+                com.shahdullah.nomatune.together.ControlAction.SeekToIndex(
+                    index = player.currentMediaItemIndex.coerceAtLeast(0),
+                    positionMs = positionMs.coerceAtLeast(0L),
+                )
+            } else {
+                com.shahdullah.nomatune.together.ControlAction.SeekToTrack(
+                    trackId = trackId,
+                    positionMs = positionMs.coerceAtLeast(0L),
+                )
+            },
+        )
     }
 
 

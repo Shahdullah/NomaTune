@@ -67,6 +67,11 @@ data class ControlRequest(
     val sessionId: String,
     val participantId: String,
     val action: ControlAction,
+    /**
+     * The relay fills this in from the socket that sent the request, so the host can
+     * attribute the change without trusting anything the guest typed.
+     */
+    val participantName: String? = null,
 ) : TogetherMessage
 
 @Serializable
@@ -77,6 +82,8 @@ data class AddTrackRequest(
     val participantId: String,
     val track: TogetherTrack,
     val mode: AddTrackMode,
+    /** Filled in by the relay from the sender's socket, so the host can credit them. */
+    val participantName: String? = null,
 ) : TogetherMessage
 
 @Serializable
@@ -97,11 +104,49 @@ data class JoinRequest(
 ) : TogetherMessage
 
 @Serializable
+@SerialName("host_transfer")
+@Immutable
+data class HostTransfer(
+    val sessionId: String,
+    val participantId: String,
+) : TogetherMessage
+
+@Serializable
+@SerialName("host_transferred")
+@Immutable
+data class HostTransferred(
+    val sessionId: String,
+    val hostId: String,
+    val hostKey: String? = null,
+    val guestKey: String? = null,
+) : TogetherMessage
+
+@Serializable
+@SerialName("room_settings")
+@Immutable
+data class RoomSettingsChange(
+    val sessionId: String,
+    val maxMembers: Int? = null,
+    val settings: TogetherRoomSettings? = null,
+) : TogetherMessage
+
+@Serializable
+@SerialName("room_settings_updated")
+@Immutable
+data class RoomSettingsUpdated(
+    val sessionId: String,
+    val maxMembers: Int,
+    val settings: TogetherRoomSettings,
+) : TogetherMessage
+
+@Serializable
 @SerialName("participant_joined")
 @Immutable
 data class ParticipantJoined(
     val sessionId: String,
     val participant: TogetherParticipant,
+    /** Everyone the room has seen, so a late joiner can name an earlier actor. */
+    val participants: List<TogetherParticipant> = emptyList(),
 ) : TogetherMessage
 
 @Serializable

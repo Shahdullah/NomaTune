@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 sealed interface TogetherClientEvent {
     data class Welcome(
@@ -63,6 +64,25 @@ sealed interface TogetherClientEvent {
     data class HeartbeatPong(
         val pong: com.shahdullah.nomatune.together.HeartbeatPong,
         val receivedAtElapsedRealtimeMs: Long,
+    ) : TogetherClientEvent
+
+    /** The relay reported a join, along with everyone it can name. */
+    data class ParticipantsKnown(
+        val participants: List<TogetherParticipant>,
+    ) : TogetherClientEvent
+
+    /** The party was handed to someone else: possibly this device, possibly another one. */
+    data class HostChanged(
+        val hostId: String,
+        val isSelf: Boolean,
+        val hostKey: String? = null,
+        val guestKey: String? = null,
+    ) : TogetherClientEvent
+
+    /** The host changed the party size or its permissions. */
+    data class SettingsChanged(
+        val maxMembers: Int,
+        val settings: TogetherRoomSettings,
     ) : TogetherClientEvent
 
     data object Disconnected : TogetherClientEvent
@@ -116,6 +136,15 @@ class TogetherClient(
     private var session: WebSocketSession? = null
     private var loopJob: Job? = null
     private var selfParticipantId: String? = null
+
+    /**
+     * Every attempt to open the socket gets a number. A failure is only reported when it
+     * belongs to the newest attempt: a socket that this app replaced a moment ago fails too,
+     * and reporting that failure is what put "409 Conflict" on the screen after a host
+     * transfer even though the replacement socket had connected fine.
+     */
+    @Volatile
+    private var connectGeneration: Int = 0
     private val clientId = clientId.trim().ifBlank { UUID.randomUUID().toString() }.take(64)
     private val normalizedBearerToken: String? = bearerToken?.trim()?.takeIf { it.isNotBlank() }
 
@@ -129,6 +158,7 @@ class TogetherClient(
 
             val token = normalizedBearerToken
 
+            val generation = ++connectGeneration
             var lastError: Throwable? = null
             for (candidate in urls) {
                 try {
@@ -157,7 +187,7 @@ class TogetherClient(
                 }
             }
 
-            _events.tryEmit(TogetherClientEvent.Error(connectionFailureMessage(lastError), lastError))
+            deliverUpgradeFailure(generation, lastError)
             _state.value = TogetherClientState.Idle
         }
     }
@@ -176,37 +206,68 @@ class TogetherClient(
 
             val token = normalizedBearerToken
 
+            val generation = ++connectGeneration
             var lastError: Throwable? = null
-            for (candidate in urls) {
-                try {
-                    client.webSocket(
-                        urlString = candidate,
-                        request = {
-                            if (token != null) header("Authorization", "Bearer $token")
-                        },
-                    ) {
-                        session = this
-                        val hello =
-                            ClientHello(
-                                protocolVersion = TogetherProtocolVersion,
-                                sessionId = sessionId,
-                                sessionKey = sessionKey,
-                                clientId = clientId,
-                                displayName = displayName.trim().ifBlank { "Guest" },
-                            )
-                        send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
-                        _state.value = TogetherClientState.ConnectedRemote(wsUrl = candidate, sessionId = sessionId)
-                        runLoop(this, sessionId)
+            // The relay answers 409 while the socket this phone is replacing is still
+            // attached to the room, and 403 for the split second its keys are being swapped
+            // by a transfer. Both are races with our own previous socket, not refusals, so
+            // the same URL is tried again once before the phone is told anything.
+            for (pass in 0..1) {
+                for (candidate in urls) {
+                    try {
+                        client.webSocket(
+                            urlString = candidate,
+                            request = {
+                                if (token != null) header("Authorization", "Bearer $token")
+                            },
+                        ) {
+                            session = this
+                            val hello =
+                                ClientHello(
+                                    protocolVersion = TogetherProtocolVersion,
+                                    sessionId = sessionId,
+                                    sessionKey = sessionKey,
+                                    clientId = clientId,
+                                    displayName = displayName.trim().ifBlank { "Guest" },
+                                )
+                            send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
+                            _state.value = TogetherClientState.ConnectedRemote(wsUrl = candidate, sessionId = sessionId)
+                            runLoop(this, sessionId)
+                        }
+                        return@launch
+                    } catch (t: Throwable) {
+                        lastError = t
                     }
-                    return@launch
-                } catch (t: Throwable) {
-                    lastError = t
+                }
+                if (pass == 0 && isUpgradeRace(lastError) && generation == connectGeneration) {
+                    kotlinx.coroutines.delay(700)
+                } else {
+                    break
                 }
             }
 
-            _events.tryEmit(TogetherClientEvent.Error(connectionFailureMessage(lastError), lastError))
+            deliverUpgradeFailure(generation, lastError)
             _state.value = TogetherClientState.Idle
         }
+    }
+
+    /**
+     * A refused upgrade caused by our own previous socket still being counted, not by the
+     * party actually being full. 409 and 403 both happen in the beat after a transfer.
+     */
+    private fun isUpgradeRace(t: Throwable?): Boolean {
+        if (t == null) return false
+        val raw = generateSequence(t) { it.cause }.lastOrNull()?.message.orEmpty()
+        return raw.contains("409") || raw.contains("403")
+    }
+
+    /** Reports a failed upgrade, unless a newer socket has already taken over. */
+    private fun deliverUpgradeFailure(generation: Int, t: Throwable?) {
+        if (generation != connectGeneration) return
+        val message = connectionFailureMessage(t)
+        // A socket that ended because this app closed it is not a failure worth a card.
+        if (message == "Connection closed") return
+        _events.tryEmit(TogetherClientEvent.Error(message, t))
     }
 
     private fun alternateWebSocketSchemeOrNull(url: String): String? {
@@ -218,9 +279,44 @@ class TogetherClient(
         }
     }
 
+    /** True for drops that are normal on a phone (sleep, network switch, idle timeout). */
+    /** True when the socket ended because this app closed it, not because it broke. */
+    private fun isOwnClose(t: Throwable?): Boolean {
+        if (t == null) return false
+        if (t is kotlinx.coroutines.CancellationException) return true
+        val root = generateSequence(t) { it.cause }.lastOrNull()
+        val raw = root?.message?.trim().orEmpty()
+        return raw.contains("StandaloneCoroutine", ignoreCase = true) ||
+            raw.contains("was cancelled", ignoreCase = true)
+    }
+
+    private fun isRecoverableDrop(t: Throwable): Boolean {
+        if (t is kotlinx.coroutines.CancellationException) return false
+        val root = generateSequence(t) { it.cause }.lastOrNull() ?: return false
+        val text = buildString {
+            append(root::class.java.simpleName)
+            append(' ')
+            append(root.message.orEmpty())
+            generateSequence(t) { it.cause }.forEach { append(' ').append(it::class.java.simpleName).append(' ').append(it.message.orEmpty()) }
+        }.lowercase()
+        return listOf("cancel", "closed", "timeout", "timed out", "disconnected", "reset", "broken pipe", "eof")
+            .any { text.contains(it) }
+    }
+
     private fun connectionFailureMessage(t: Throwable?): String {
         val root = generateSequence(t) { it.cause }.lastOrNull()
         val raw = root?.message?.trim().orEmpty()
+        // A cancelled coroutine is a socket this app closed - leaving the party, or a listener
+        // socket being replaced after a transfer. It is not a connection failure and must not
+        // be shown as one: "StandaloneCoroutine was cancelled" is a coroutine's name, not
+        // something a person can act on.
+        if (isOwnClose(t)) return "Connection closed"
+        // The socket layer reports a refused upgrade as "Expected HTTP 101 response but was
+        // '409 Conflict'" - words nobody can act on. Say which one it was instead.
+        if (raw.contains("409")) return "This party is already full - the host can raise the party size."
+        if (raw.contains("403")) return "This phone is no longer allowed in the party - join again with the new code."
+        if (raw.contains("404")) return "That party no longer exists."
+        if (raw.contains("410")) return "That party has expired."
         val reason =
             when (root) {
                 is java.net.UnknownHostException -> "Server not found"
@@ -352,6 +448,42 @@ class TogetherClient(
                                 }
                             }
 
+                            is ParticipantJoined -> {
+                                if (message.sessionId == sessionId) {
+                                    // The roster includes people who have since left, so the
+                                    // activity log can still name them.
+                                    val known = buildList {
+                                        addAll(message.participants)
+                                        add(message.participant)
+                                    }.distinctBy { it.id }
+                                    _events.tryEmit(TogetherClientEvent.ParticipantsKnown(known))
+                                }
+                            }
+
+                            is HostTransferred -> {
+                                if (message.sessionId == sessionId) {
+                                    _events.tryEmit(
+                                        TogetherClientEvent.HostChanged(
+                                            hostId = message.hostId,
+                                            isSelf = message.hostId == selfParticipantId,
+                                            hostKey = message.hostKey,
+                                            guestKey = message.guestKey,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            is RoomSettingsUpdated -> {
+                                if (message.sessionId == sessionId) {
+                                    _events.tryEmit(
+                                        TogetherClientEvent.SettingsChanged(
+                                            maxMembers = message.maxMembers,
+                                            settings = message.settings,
+                                        ),
+                                    )
+                                }
+                            }
+
                             is ServerError -> {
                                 _events.tryEmit(TogetherClientEvent.ServerIssue(message = message.message, code = message.code))
                             }
@@ -359,13 +491,35 @@ class TogetherClient(
                             else -> Unit
                         }
                     }
+                } catch (t: kotlinx.coroutines.CancellationException) {
+                    throw t
                 } catch (t: Throwable) {
-                    _events.tryEmit(TogetherClientEvent.Error("Connection loop failed", t))
+                    // A link that drops on its own (a heartbeat timeout, a network change, a
+                    // half-closed socket on mobile data) used to be reported to the user as a
+                    // failure. The party is still fine, so reconnect quietly and keep the
+                    // activity log for things the user actually did.
+                    if (isRecoverableDrop(t)) {
+                        // The socket dropped on its own; that is not something the user did and
+                        // it is about to be reconnected, so it must not land in the activity log
+                        // as an error the way "Connection failed: ... was cancelled" did.
+                        Timber.tag("Together").i(t, "socket dropped, reconnecting")
+                    } else {
+                        if (isOwnClose(t)) {
+                            // Our own close: the caller already reported what it did.
+                            Timber.tag("Together").i(t, "socket closed by the app")
+                        } else {
+                            val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                            _events.tryEmit(TogetherClientEvent.Error("Connection loop failed: $detail", t))
+                        }
+                    }
                 } finally {
                     _events.tryEmit(TogetherClientEvent.Disconnected)
                     _state.value = TogetherClientState.Idle
                 }
             }
-        loopJob?.join()
+        // Do not sit on the caller's coroutine while the socket is open: the read loop has
+        // its own job, and the caller (the service) only needs this call to hand the socket
+        // over. Waiting here kept a service coroutine parked for the whole session.
+        runCatching { loopJob?.join() }
     }
 }

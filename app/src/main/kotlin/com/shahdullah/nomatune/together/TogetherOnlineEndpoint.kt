@@ -23,14 +23,31 @@ import io.ktor.client.statement.bodyAsText
 import java.net.URI
 import java.util.concurrent.TimeUnit
 import com.shahdullah.nomatune.constants.TogetherOnlineEndpointCacheKey
+import com.shahdullah.nomatune.constants.TogetherServerUrlOverrideKey
 import com.shahdullah.nomatune.constants.TogetherOnlineEndpointLastCheckedAtKey
 import com.shahdullah.nomatune.utils.getAsync
 
 object TogetherOnlineEndpoint {
+    /**
+     * Pointer file holding the relay base URL.
+     *
+     * It points at a small PUBLIC repository that holds nothing but this address: the
+     * relay's own repo is private, so raw.githubusercontent cannot serve it anonymously.
+     * Keeping the address out of the binary is what lets the server be moved for every
+     * installed phone by editing one line.
+     */
     private const val EndpointSourceUrl =
-        "https://raw.githubusercontent.com/Shahdullah/NomaTune/refs/heads/dev/NomaTuneShahdullahServer.txt"
+        "https://raw.githubusercontent.com/Shahdullah/nomatune-relay-config/main/relay-address.txt"
 
     private const val CacheTtlMs: Long = 6 * 60 * 60 * 1000L
+
+    /**
+     * Last-resort relay address, used only when the pointer file cannot be read.
+     *
+     * The pointer file is the source of truth: it lets the server move without a new build.
+     * This constant exists so a first run with no network still has something to try.
+     */
+    private const val BuiltInRelayBaseUrl = "https://nomatune-together.hussaini240508.workers.dev"
 
     private val httpClient =
         HttpClient(OkHttp) {
@@ -47,6 +64,13 @@ object TogetherOnlineEndpoint {
     suspend fun baseUrlOrNull(
         dataStore: DataStore<Preferences>,
     ): String? {
+        // An explicit choice in Settings wins over everything: no cache, no network, no
+        // six-hour wait. This is what makes a server change testable without a rebuild.
+        dataStore.getAsync(TogetherServerUrlOverrideKey)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { saved -> normalizeBaseUrl(saved)?.let { return it } }
+
         val now = System.currentTimeMillis()
         val cached = dataStore.getAsync(TogetherOnlineEndpointCacheKey)?.trim().orEmpty()
         val lastCheckedAt = dataStore.getAsync(TogetherOnlineEndpointLastCheckedAtKey, 0L)
@@ -62,6 +86,10 @@ object TogetherOnlineEndpoint {
             return fetched
         }
 
+        // The pointer file could not be read (offline, or the file is missing). Fall back to
+        // the address compiled into this build rather than reporting that online Together
+        // has no server at all: the app should still work on a plane, and on the day the
+        // pointer file is wrong.
         if (cached.isNotBlank()) {
             dataStore.edit { prefs ->
                 prefs[TogetherOnlineEndpointLastCheckedAtKey] = now
@@ -72,7 +100,18 @@ object TogetherOnlineEndpoint {
         dataStore.edit { prefs ->
             prefs[TogetherOnlineEndpointLastCheckedAtKey] = now
         }
-        return null
+        return normalizeBaseUrl(BuiltInRelayBaseUrl)
+    }
+
+    /** Accepts only a well-formed http(s) base URL. */
+    private fun normalizeBaseUrl(raw: String): String? {
+        val candidate = raw.trim().trimEnd('/')
+        if (candidate.isBlank()) return null
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.trim()?.lowercase()
+        if (scheme != "http" && scheme != "https") return null
+        if (uri.host?.trim().isNullOrBlank()) return null
+        return candidate
     }
 
     private suspend fun fetchEndpointFromSourceOrNull(): String? {
@@ -84,9 +123,11 @@ object TogetherOnlineEndpoint {
         if (text.isBlank()) return null
 
         val candidate =
+            // Comment lines start with '#', so the file can explain itself without the
+            // explanation being mistaken for an address.
             text.lineSequence()
                 .map { it.trim() }
-                .firstOrNull { it.isNotBlank() }
+                .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
                 ?: return null
 
         val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
@@ -96,6 +137,46 @@ object TogetherOnlineEndpoint {
         if (host.isBlank()) return null
 
         return candidate.trimEnd('/')
+    }
+
+    /**
+     * Puts the session key on the socket URL.
+     *
+     * The relay decides who a socket belongs to from `key` in the query string, and it
+     * refuses an upgrade whose key is neither the room's host key nor its guest key. A URL
+     * that was built from the session alone - `/v1/together/ws?sid=...` - therefore arrived
+     * with an empty key, was counted as one more device instead of as the phone it already
+     * knew, and came back `409 Conflict`: "Expected HTTP 101 response but was '409
+     * Conflict'". Every socket this app opens has to carry its key.
+     */
+    fun withSessionKey(
+        url: String,
+        sessionKey: String,
+    ): String {
+        val trimmed = url.trim()
+        val key = sessionKey.trim()
+        if (key.isBlank()) return trimmed
+        // Drop any key the URL already carries so the current one always wins.
+        val withoutKey =
+            trimmed
+                .split("?", limit = 2)
+                .let { parts ->
+                    if (parts.size < 2) {
+                        trimmed
+                    } else {
+                        val kept =
+                            parts[1]
+                                .split("&")
+                                .filter { it.isNotBlank() && !it.startsWith("key=") }
+                        if (kept.isEmpty()) parts[0] else "${parts[0]}?${kept.joinToString("&")}"
+                    }
+                }
+        val joinSeparator =
+            when {
+                withoutKey.contains("?") -> "&"
+                else -> "?"
+            }
+        return "$withoutKey${joinSeparator}key=${java.net.URLEncoder.encode(key, "UTF-8")}"
     }
 
     fun onlineWebSocketUrlOrNull(

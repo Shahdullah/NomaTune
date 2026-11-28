@@ -39,6 +39,24 @@ sealed interface TogetherServerEvent {
 
     data class ParticipantJoined(
         val participant: TogetherParticipant,
+        /** Everyone the room can name, so a late joiner can credit earlier actors. */
+        val participants: List<TogetherParticipant> = emptyList(),
+    ) : TogetherServerEvent
+
+    /** The party was handed to someone else. */
+    data class HostTransferred(
+        val hostId: String,
+    ) : TogetherServerEvent
+
+    /** This device's participant id, when the relay confirms it on a rejoin. */
+    data class OwnParticipantId(
+        val participantId: String,
+    ) : TogetherServerEvent
+
+    /** The relay applied a new party size. */
+    data class SettingsUpdated(
+        val maxMembers: Int,
+        val settings: TogetherRoomSettings,
     ) : TogetherServerEvent
 
     data class ParticipantLeft(
@@ -306,7 +324,14 @@ class TogetherServer(
             )
 
         onEvent?.invoke(
-            if (isPending) TogetherServerEvent.JoinRequested(participant) else TogetherServerEvent.ParticipantJoined(participant),
+            if (isPending) {
+                TogetherServerEvent.JoinRequested(participant)
+            } else {
+                TogetherServerEvent.ParticipantJoined(
+                    participant = participant,
+                    participants = currentParticipants(),
+                )
+            },
         )
 
         try {
