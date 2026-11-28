@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NomaTune talks to two kinds of server.
+
+  The relay is https on a real domain, so it needs nothing special. A party on the same
+  wifi is plain ws:// to a private address (192.168.x.x, 10.x.x.x, 172.16-31.x.x, or the
+  host's own loopback), and Android blocks cleartext by default - which is what made a LAN
+  party fail on the phone while the code looked healthy.
+
+  Cleartext is therefore allowed only for private addresses and localhost. Everything on
+  the public internet still has to be https.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>
