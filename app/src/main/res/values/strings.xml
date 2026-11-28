@@ -1190,4 +1190,10 @@
     <string name="together_room_rules_live">Changes apply to everyone in the room right away</string>
     <string name="together_you">You</string>
 
+
+    <!-- Together: refusals and notices the party code shows. -->
+    <string name="together_connection_lost">The connection to the party dropped. Start a session again, or rejoin with the code.</string>
+    <string name="together_host_changed">The host changed. The party continues with the new host.</string>
+    <string name="together_too_many_rooms">You have started a lot of parties in the last hour. Try again in a few minutes.</string>
+    <string name="together_transfer_needs_online">Transfer host only works in an Online party.</string>
 </resources>

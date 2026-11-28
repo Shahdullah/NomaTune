@@ -701,6 +701,12 @@ class MusicService :
         val desiredTrackId: String? = null,
         val requestedAtElapsedMs: Long,
         val expiresAtElapsedMs: Long,
+        /**
+         * Set for a plain in-track seek, which changes neither the playing state nor the
+         * index. Without it the ack-freshness check treated the host's own next publish as
+         * a mismatch and threw the guest back to the host's old position.
+         */
+        val desiredPositionMs: Long? = null,
     )
 
     private fun showTogetherNotice(message: String, key: String? = null) {
