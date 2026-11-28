@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.shahdullah.nomatune.utils.getAsync
 
 @Immutable
 sealed class TogetherOnlineHostState {
@@ -46,6 +47,15 @@ sealed class TogetherOnlineHostState {
         val hostParticipantId: String,
     ) : TogetherOnlineHostState()
 }
+
+/** Relay password typed into Settings; it wins over the value compiled into the build. */
+internal suspend fun storedTogetherTokenOverride(): String? =
+    runCatching {
+        com.shahdullah.nomatune.App.instance.dataStore
+            .getAsync(com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
 class TogetherOnlineHost(
     externalScope: CoroutineScope,
@@ -125,9 +135,16 @@ class TogetherOnlineHost(
         val trimmed = wsUrl.trim()
         val urls = listOfNotNull(trimmed, alternateWebSocketSchemeOrNull(trimmed)).distinct()
 
-        val token = normalizedBearerToken
+        // Same rule as the HTTP calls: a password typed into Settings wins over the one in
+        // the build. Without this the host socket used the build value only, so a phone
+        // whose token was fixed in Settings created the room and then failed the socket.
+        val token = storedTogetherTokenOverride() ?: normalizedBearerToken
         if (token == null) {
-            onEvent?.invoke(TogetherServerEvent.Error("Together token is missing"))
+            onEvent?.invoke(
+                TogetherServerEvent.Error(
+                    "No relay password on this build. Set it in Settings -> Nomatune Together -> Relay password.",
+                ),
+            )
             return
         }
 

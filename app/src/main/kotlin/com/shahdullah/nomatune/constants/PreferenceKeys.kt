@@ -194,6 +194,14 @@ val TogetherWelcomeShownKey = booleanPreferencesKey("together_welcome_shown")
 /** User-supplied relay base URL. When set, it wins over the published default. */
 val TogetherServerUrlOverrideKey = stringPreferencesKey("together_server_url_override")
 
+/**
+ * Relay password typed into Settings.
+ *
+ * It wins over the one compiled into the build, so a phone can be connected to the relay
+ * without waiting for a new release, and a wrong build token is not a dead end.
+ */
+val TogetherBearerTokenOverrideKey = stringPreferencesKey("together_bearer_token_override")
+
 // ListenBrainz scrobbling
 val ListenBrainzEnabledKey = booleanPreferencesKey("listenbrainz_enabled")
 val ListenBrainzTokenKey = stringPreferencesKey("listenbrainz_token")
