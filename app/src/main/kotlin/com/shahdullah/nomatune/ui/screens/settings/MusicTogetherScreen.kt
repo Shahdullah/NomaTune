@@ -1709,6 +1709,7 @@ private fun HostSetup(
                     iconResId = R.drawable.link,
                     title = stringResource(R.string.together_relay_password),
                     value = stringResource(R.string.together_relay_password_value),
+                    monospace = false,
                     shape = segmentShape(index = 1, count = 2),
                     onClick = viewModel::openRelayPasswordDialog,
                 )
