@@ -1196,4 +1196,9 @@
     <string name="together_host_changed">The host changed. The party continues with the new host.</string>
     <string name="together_too_many_rooms">You have started a lot of parties in the last hour. Try again in a few minutes.</string>
     <string name="together_transfer_needs_online">Transfer host only works in an Online party.</string>
+    <!-- Together: relay password, typed on the phone when a build ships without it. -->
+    <string name="together_relay_password">Relay password</string>
+    <string name="together_relay_password_hint">Paste the relay password</string>
+    <string name="together_relay_password_value">Set in Settings</string>
+    <string name="together_lan_unavailable">The local network refused the party socket. Allow NomaTune near-by device / local network access, or use an Online party.</string>
 </resources>

@@ -52,6 +52,9 @@ import com.shahdullah.nomatune.together.UpdateMusicTogetherPreferencesUseCase
 import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
+import androidx.datastore.preferences.core.edit
+import com.shahdullah.nomatune.utils.getAsync
+import com.shahdullah.nomatune.utils.dataStore
 
 sealed interface MusicTogetherScreenState {
     data object Loading : MusicTogetherScreenState
@@ -91,6 +94,16 @@ sealed interface MusicTogetherDialogUiState {
 
     data class Port(
         val initialValue: String,
+    ) : MusicTogetherDialogUiState
+
+    /**
+     * The relay password.
+     *
+     * It is stored on the phone and overrides the one compiled into the build, so a build
+     * that shipped without the token can still join a party without waiting for a release.
+     */
+    data class RelayPassword(
+        val initialValue: String = "",
     ) : MusicTogetherDialogUiState
 
     data class Join(
@@ -416,6 +429,32 @@ class MusicTogetherViewModel
             if (trimmed.isBlank()) return
             viewModelScope.launch(Dispatchers.IO) {
                 updatePreferences.setDisplayName(trimmed)
+            }
+        }
+
+        fun openRelayPasswordDialog() {
+            viewModelScope.launch(Dispatchers.IO) {
+                val saved =
+                    runCatching {
+                        context.dataStore.getAsync(
+                            com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey,
+                        )
+                    }.getOrNull()
+                dialog.value = MusicTogetherDialogUiState.RelayPassword(saved.orEmpty())
+            }
+        }
+
+        fun submitRelayPassword(value: String) {
+            val trimmed = value.trim()
+            viewModelScope.launch(Dispatchers.IO) {
+                context.dataStore.edit { prefs ->
+                    if (trimmed.isBlank()) {
+                        prefs.remove(com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey)
+                    } else {
+                        prefs[com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey] = trimmed
+                    }
+                }
+                dialog.value = MusicTogetherDialogUiState.None
             }
         }
 

@@ -72,6 +72,19 @@ class TogetherOnlineApiException(
     val serverMessage: String? = null,
 ) : Exception(message, cause)
 
+/** Shown when neither the build nor Settings has a relay password. */
+private const val MissingTokenMessage =
+    "No relay password on this build. Set it in Settings -> Nomatune Together -> Relay password."
+
+/** Reads a password typed into Settings, which overrides the one compiled into the build. */
+private suspend fun togetherTokenOverrideOrNull(): String? =
+    runCatching {
+        com.shahdullah.nomatune.App.instance.dataStore
+            .getAsync(com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
 class TogetherOnlineApi(
     private val baseUrl: String,
     private val bearerToken: String? = null,
@@ -173,7 +186,16 @@ class TogetherOnlineApi(
         }
     }
 
-    private fun normalizedBearerTokenOrNull(): String? = bearerToken?.trim()?.takeIf { it.isNotBlank() }
+    /**
+     * The relay password, from the build or from what the user typed in Settings.
+     *
+     * A build made without the token (or a token added later to a repo whose build had
+     * already started) used to fail with "Together token is missing" and nothing else,
+     * which reads like a bug in the app. The Settings value now wins if it is set, and the
+     * message says what to do.
+     */
+    private suspend fun normalizedBearerTokenOrNull(): String? =
+        togetherTokenOverrideOrNull() ?: bearerToken?.trim()?.takeIf { it.isNotBlank() }
 
     suspend fun createSession(
         hostDisplayName: String,
@@ -181,7 +203,7 @@ class TogetherOnlineApi(
         maxMembers: Int = 10,
     ): TogetherOnlineCreateSessionResponse =
         withRetry {
-            val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException("Together token is missing")
+            val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException(MissingTokenMessage)
             val payload =
                 json.encodeToString(
                     TogetherOnlineCreateSessionRequest.serializer(),
@@ -207,7 +229,7 @@ class TogetherOnlineApi(
         code: String,
     ): TogetherOnlineResolveResponse =
         withRetry {
-            val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException("Together token is missing")
+            val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException(MissingTokenMessage)
             val payload =
                 json.encodeToString(
                     TogetherOnlineResolveRequest.serializer(),

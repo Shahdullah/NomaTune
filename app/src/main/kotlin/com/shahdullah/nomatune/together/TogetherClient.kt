@@ -328,8 +328,19 @@ class TogetherClient(
                 else -> null
             }
 
-        val detail = reason ?: raw.takeIf { it.isNotBlank() }
-        return if (detail == null) "Connection failed" else "Connection failed: $detail"
+        // A machine-level abort with no useful text is what a cleartext block, a firewall,
+        // or a wrong address looks like from here. Say what to try instead of echoing
+        // "ECONNABORTED" and leaving the user to guess.
+        val detail =
+            reason ?: raw.takeIf {
+                it.isNotBlank() && !it.contains("ECONNABORTED", true) && !it.contains("isConnected failed", true)
+            }
+        return if (detail == null) {
+            "Connection failed: the phone could not open a socket to the host. Allow NomaTune " +
+                "local network access, check both phones are on the same wifi, or use an Online party."
+        } else {
+            "Connection failed: $detail"
+        }
     }
 
     suspend fun disconnect() {
