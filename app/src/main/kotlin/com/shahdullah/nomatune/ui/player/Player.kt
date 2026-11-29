@@ -824,18 +824,19 @@ fun BottomSheetPlayer(
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
     val openQueue: () -> Unit = {
         isLyricsScreenVisible = false
-        if (!state.isExpandedOrExpanding) {
-            state.expandSoft()
-        }
+        // Open the queue as an overlay over whatever the player is doing.
+        // Nothing here waits on the player sheet animation, so a tap always lands.
         showQueueSheet = true
     }
 
     BackHandler(
         enabled =
-            queueSheetState.isExpandedOrExpanding ||
+            showQueueSheet ||
+                queueSheetState.isExpandedOrExpanding ||
                 state.isExpandedOrExpanding,
     ) {
         when {
+            showQueueSheet -> showQueueSheet = false
             isLyricsScreenVisible && state.isExpandedOrExpanding -> isLyricsScreenVisible = false
             queueSheetState.isExpandedOrExpanding -> queueSheetState.collapseSoft()
             state.isExpandedOrExpanding -> state.collapseSoft()
@@ -1740,6 +1741,14 @@ fun BottomSheetPlayer(
             }
         }
 
+        QueueSheetScreen(
+            visible = showQueueSheet,
+            onDismiss = { showQueueSheet = false },
+            navController = navController,
+            playerBottomSheetState = state,
+            pureBlack = pureBlack,
+        )
+
         val queueOnBackgroundColor = if (useBlackBackground) Color.White else MaterialTheme.colorScheme.onSurface
         val queueSurfaceColor = if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surface
 
@@ -1756,14 +1765,6 @@ fun BottomSheetPlayer(
                     )
                 }
             }
-
-        QueueSheetScreen(
-            visible = showQueueSheet,
-            onDismiss = { showQueueSheet = false },
-            navController = navController,
-            playerBottomSheetState = state,
-            pureBlack = pureBlack,
-        )
 
         Queue(
             state = queueSheetState,

@@ -152,41 +152,47 @@ internal fun QueueHeader(
         Spacer(Modifier.height(12.dp))
 
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(onBackground.copy(alpha = 0.08f))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onLockClick) {
-                Icon(
-                    painterResource(if (locked) R.drawable.lock else R.drawable.lock_open),
-                    contentDescription = stringResource(R.string.queue_lock),
-                    tint = onBackground,
-                )
-            }
-            IconButton(onClick = onMenuClick) {
-                Icon(
-                    painterResource(R.drawable.more_vert),
-                    contentDescription = stringResource(R.string.more_label),
-                    tint = onBackground,
-                )
-            }
-            IconButton(onClick = onClearQueue, enabled = !locked) {
-                Icon(
-                    painterResource(R.drawable.delete),
-                    contentDescription = stringResource(R.string.clear),
-                    tint = if (locked) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else MaterialTheme.colorScheme.error,
-                )
+            Row(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(onBackground.copy(alpha = 0.08f))
+                        .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onLockClick) {
+                    Icon(
+                        painterResource(if (locked) R.drawable.lock else R.drawable.lock_open),
+                        contentDescription = stringResource(R.string.queue_lock),
+                        tint = onBackground,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(onClick = onMenuClick) {
+                    Icon(
+                        painterResource(R.drawable.more_vert),
+                        contentDescription = stringResource(R.string.more_label),
+                        tint = onBackground,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(onClick = onClearQueue, enabled = !locked) {
+                    Icon(
+                        painterResource(R.drawable.delete),
+                        contentDescription = stringResource(R.string.clear),
+                        tint = if (locked) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             Text(
                 pluralStringResource(R.plurals.n_song, songCount, songCount) + " · " + makeTimeString(durationMs),
                 style = MaterialTheme.typography.labelMedium,
-                color = onBackground.copy(alpha = 0.6f),
-                modifier = Modifier.padding(end = 12.dp),
+                color = onBackground.copy(alpha = 0.65f),
             )
         }
 
