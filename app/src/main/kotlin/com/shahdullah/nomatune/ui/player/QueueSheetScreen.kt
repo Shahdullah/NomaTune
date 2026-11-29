@@ -200,7 +200,7 @@ private fun QueueSheetBody(
                 val metadata = window.mediaItem.metadata
                 QueueRowEntry(
                     id = window.uid.toString(),
-                    uid = window.uid,
+                    uid = window.uid.toString(),
                     title = metadata?.title.orEmpty(),
                     artists = metadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
                     duration = metadata?.duration?.let { com.shahdullah.nomatune.utils.makeTimeString(it * 1000L) }.orEmpty(),
@@ -581,7 +581,7 @@ private val QueueDragGestureDetector =
 @Immutable
 internal data class QueueRowEntry(
     val id: String,
-    val uid: Long,
+    val uid: String,
     val title: String,
     val artists: String,
     val duration: String,
