@@ -108,6 +108,17 @@ class TogetherOnlineHost(
     private var lastParticipants: List<TogetherParticipant> = emptyList()
 
     /**
+     * True while [disconnect] is closing this connection on purpose.
+     *
+     * The read loop reports a closed socket as a dropped connection, and after a transfer that
+     * report took the whole party down on the phone that had just lost it - "The connection to
+     * the party dropped" right after the party changed hands. A close this class asked for is
+     * not news.
+     */
+    @Volatile
+    private var closingOnPurpose: Boolean = false
+
+    /**
      * The relay's clock, as this phone sees it.
      *
      * A guest times its playback against `sentAtElapsedRealtimeMs`, which is the *host
@@ -129,6 +140,7 @@ class TogetherOnlineHost(
 
     suspend fun connect(wsUrl: String) {
         disconnect()
+        closingOnPurpose = false
         hostParticipantId = null
         guests.clear()
         lastParticipants = emptyList()
@@ -278,6 +290,7 @@ class TogetherOnlineHost(
     }
 
     suspend fun disconnect() {
+        closingOnPurpose = true
         heartbeatJob?.cancel()
         heartbeatJob = null
         loopJob?.cancel()
@@ -616,10 +629,12 @@ class TogetherOnlineHost(
                                 if (message.sessionId == sessionId) {
                                     // Keep the name: the activity log names who left, and the
                                     // guest is gone from the live list by the time it is drawn.
-                                    guests[message.participantId]?.name?.let { name ->
-                                        roster[message.participantId] = name
-                                    }
-                                    guests.remove(message.participantId)
+                                    // The published state is what the log is diffed against, so
+                                    // a row dropped from here without a publish came back from
+                                    // the older state a moment later - "left", then "joined"
+                                    // again for a phone that never returned.
+                                    val gone = guests.remove(message.participantId)
+                                    gone?.name?.let { name -> roster[message.participantId] = name }
                                     rebuildParticipantsSnapshot()
                                     onEvent?.invoke(TogetherServerEvent.ParticipantLeft(message.participantId, message.reason))
                                 }
@@ -643,18 +658,22 @@ class TogetherOnlineHost(
                 } catch (t: kotlinx.coroutines.CancellationException) {
                     throw t
                 } catch (t: Throwable) {
-                    // Name the actual cause. A bare "Connection loop failed" gave no way to
-                    // tell a closed socket from a decode error from a network drop.
-                    val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
-                    onEvent?.invoke(
-                        TogetherServerEvent.Error("Connection loop failed: $detail", t),
-                    )
+                    // A socket this class closed on purpose - a transfer, a leave, a newer
+                    // connection replacing this one - is not a failure to report.
+                    if (!closingOnPurpose) {
+                        // Name the actual cause. A bare "Connection loop failed" gave no way to
+                        // tell a closed socket from a decode error from a network drop.
+                        val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                        onEvent?.invoke(
+                            TogetherServerEvent.Error("Connection loop failed: $detail", t),
+                        )
+                    }
                 } finally {
                     hostParticipantId = null
                     guests.clear()
                     lastParticipants = emptyList()
                     runCatching { session.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnected")) }
-                    onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
+                    if (!closingOnPurpose) onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
                 }
             }
         loopJob?.join()

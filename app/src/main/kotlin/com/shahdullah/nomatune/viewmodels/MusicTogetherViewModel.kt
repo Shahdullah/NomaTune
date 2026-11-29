@@ -266,6 +266,10 @@ data class MusicTogetherActivityLogItemUiModel(
     @StringRes val messageResId: Int,
     val args: List<String>,
     val timestamp: String,
+    /** Who the line is about, for the lines that are about one person. */
+    val participantId: String? = null,
+    /** When the line was written, so a reconnect can take it back. */
+    val atElapsedMs: Long? = null,
 )
 
 sealed interface MusicTogetherEffect {
@@ -309,6 +313,9 @@ class MusicTogetherViewModel
         val effects = effectsFlow.asSharedFlow()
 
         private val logItems = ArrayDeque<MusicTogetherActivityLogItemUiModel>()
+
+        /** How long a "left the room" line can still be taken back by the same phone returning. */
+        private val RejoinTakeBackWindowMs = 20_000L
         private var nextLogId = 0L
         private var lastSessionId: String? = null
         private var lastRoomState: TogetherRoomState? = null
@@ -994,16 +1001,27 @@ class MusicTogetherViewModel
                 // listed but marked gone is someone coming back, which is also an arrival.
                 val arrived = before == null || (!before.isConnected && participant.isConnected)
                 if (arrived && !participant.isHost && !participant.isPending) {
-                    addLog(
-                        iconResId = R.drawable.person,
-                        messageResId =
-                            if (participant.isPending) {
-                                R.string.together_activity_join_requested
-                            } else {
-                                R.string.together_participant_joined_notification
-                            },
-                        args = listOf(participant.name),
-                    )
+                    // A phone whose connection dropped comes back within seconds. Announcing it
+                    // as "joined the room" made the log read "left" then "joined" for someone
+                    // who never went anywhere, so a rejoined row takes back the leave instead.
+                    val tookBackLeave =
+                        takeBackLeaveFor(
+                            participantId = participant.id,
+                            messageResId = R.string.together_participant_joined_notification,
+                        )
+                    if (!tookBackLeave) {
+                        addLog(
+                            iconResId = R.drawable.person,
+                            messageResId =
+                                if (participant.isPending) {
+                                    R.string.together_activity_join_requested
+                                } else {
+                                    R.string.together_participant_joined_notification
+                                },
+                            args = listOf(participant.name),
+                            participantId = participant.id,
+                        )
+                    }
                 }
             }
             previous.participants.forEach { participant ->
@@ -1017,6 +1035,7 @@ class MusicTogetherViewModel
                         iconResId = R.drawable.leave,
                         messageResId = R.string.together_participant_left_notification,
                         args = listOf(participant.name),
+                        participantId = participant.id,
                     )
                 }
             }
@@ -1125,6 +1144,7 @@ class MusicTogetherViewModel
             @DrawableRes iconResId: Int,
             @StringRes messageResId: Int,
             args: List<String>,
+            participantId: String? = null,
         ) {
             logItems.addFirst(
                 MusicTogetherActivityLogItemUiModel(
@@ -1133,11 +1153,40 @@ class MusicTogetherViewModel
                     messageResId = messageResId,
                     args = args,
                     timestamp = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date()),
+                    participantId = participantId,
+                    atElapsedMs = System.currentTimeMillis(),
                 ),
             )
             while (logItems.size > MaxActivityLogSize) {
                 logItems.removeLast()
             }
+        }
+
+        /**
+         * Takes back a "left the room" line when the same phone is back within a few seconds.
+         *
+         * A dropped socket and a person leaving look identical on the wire, and the relay
+         * cannot tell them apart: it reports the close, the app reopens, and the log showed
+         * "left" then "joined" a second apart for someone who never left. The reconnect is the
+         * proof it was a drop, so the leave is withdrawn rather than corrected.
+         */
+        private fun takeBackLeaveFor(participantId: String, messageResId: Int): Boolean {
+            val leaveIndex =
+                logItems.indexOfFirst {
+                    it.participantId == participantId &&
+                        it.messageResId == R.string.together_participant_left_notification
+                }
+            if (leaveIndex < 0) return false
+            val leave = logItems[leaveIndex]
+            // Only the newest line, and only if it is recent: someone who left yesterday and
+            // was invited back is a different story from a socket that blinked.
+            if (leaveIndex != 0) return false
+            val ageMs = System.currentTimeMillis() - (leave.atElapsedMs ?: return false)
+            if (ageMs > RejoinTakeBackWindowMs) return false
+            logItems.removeAt(leaveIndex)
+            // The leave is gone from the log; the device is also back on the roster quietly, so
+            // no "joined" line is written either. Losing a line beats inventing two.
+            return true
         }
 
         private fun clearLog() {

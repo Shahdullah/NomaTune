@@ -715,6 +715,14 @@ class MusicService :
      */
     private val togetherRoster = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /**
+     * Everyone the party has seen, with the live ones marked.
+     *
+     * Kept the way the relay keeps its own roster: rows stay after a phone leaves so the
+     * activity log can name it, which is also what lets a leave survive the next publish.
+     */
+    private val togetherGuestBook = java.util.concurrent.CopyOnWriteArrayList<com.shahdullah.nomatune.together.TogetherParticipant>()
+
     /** True while rendering is catching up after the host applied our request. */
     private val togetherAwaitingActorEcho = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -4996,6 +5004,15 @@ class MusicService :
     private fun rememberTogetherParticipant(participant: com.shahdullah.nomatune.together.TogetherParticipant) {
         if (participant.id.isBlank() || participant.name.isBlank()) return
         togetherRoster[participant.id] = participant.name
+        val index = togetherGuestBook.indexOfFirst { it.id == participant.id }
+        if (index >= 0) {
+            // Never downgrade a live row: a roster that arrives a beat late must not mark the
+            // person who is here as gone, or the log reads "left" and "joined" again.
+            val known = togetherGuestBook[index]
+            togetherGuestBook[index] = participant.copy(isConnected = known.isConnected || participant.isConnected)
+        } else {
+            togetherGuestBook += participant
+        }
     }
 
     /** Records a batch of participants reported by the relay. */
@@ -5061,9 +5078,13 @@ class MusicService :
                 // name an actor even after that device has disconnected.
                 participants =
                     // Live participants first: they are the only ones marked connected. The
-                    // roster is appended behind them so a device that left can still be
-                    // named in the log, but the list on screen only shows connected ones.
-                    (togetherOnlineHost?.currentParticipants().orEmpty() + togetherServer?.currentParticipants().orEmpty())
+                    // guest book described below is part of it so a departure survives a
+                    // publish: the relay's own roster carries everyone who left, and a state
+                    // built from the live list alone dropped them - the log then read "left"
+                    // and "joined" for the same phone, because the older state it was diffed
+                    // against still had the row.
+                    (togetherOnlineHost?.currentParticipants().orEmpty() +
+                        togetherServer?.currentParticipants().orEmpty() + togetherGuestBook)
                         .distinctBy { it.id }
                         .plus(
                             togetherRoster
@@ -5481,6 +5502,7 @@ class MusicService :
         togetherLastSentControlAction = null
         togetherPendingGuestControl = null
         togetherRoster.clear()
+        togetherGuestBook.clear()
         togetherAwaitingActorEcho.set(false)
         togetherLastActor = null
         togetherLastActorUntilElapsedMs = 0L
