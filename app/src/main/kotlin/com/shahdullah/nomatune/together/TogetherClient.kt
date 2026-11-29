@@ -155,6 +155,10 @@ class TogetherClient(
     private val _state = MutableStateFlow<TogetherClientState>(TogetherClientState.Idle)
     val state = _state.asStateFlow()
 
+    /** The session this socket is in, once it has one. */
+    @Volatile
+    private var activeSessionId: String? = null
+
     private val _events = MutableSharedFlow<TogetherClientEvent>(extraBufferCapacity = 64)
     val events = _events.asSharedFlow()
 
@@ -247,6 +251,7 @@ class TogetherClient(
                             },
                         ) {
                             session = this
+                            activeSessionId = sessionId
                             val hello =
                                 ClientHello(
                                     protocolVersion = TogetherProtocolVersion,
@@ -414,12 +419,34 @@ class TogetherClient(
         }
     }
 
+    /**
+     * Says goodbye before the socket closes.
+     *
+     * Should be sent before [disconnect]. Closing a socket without it leaves the relay to
+     * decide what happened, and it announced a leave that the phone then undid a second later
+     * by reconnecting - which is what made the host show "left" and "joined" in the same
+     * breath. Stopping for good (a kick, a ban, a closed party) sends nothing on purpose.
+     */
+    fun sendLeave(sessionId: String?) {
+        val id = sessionId?.takeIf { it.isNotBlank() } ?: activeSessionId ?: return
+        val connection = session ?: return
+        runCatching {
+            connection.send(
+                TogetherJson.json.encodeToString(
+                    TogetherMessage.serializer(),
+                    ClientLeave(sessionId = id),
+                ),
+            )
+        }
+    }
+
     suspend fun disconnect() {
         loopJob?.cancel()
         loopJob?.cancelAndJoin()
         loopJob = null
         runCatching { session?.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnect")) }
         session = null
+        activeSessionId = null
         selfParticipantId = null
         _state.value = TogetherClientState.Idle
     }

@@ -5449,6 +5449,11 @@ class MusicService :
     }
 
     private suspend fun stopTogetherInternal() {
+        // The event jobs are cancelled a few lines down, and a cancelled collector never runs
+        // its remaining handlers - so a leave announced in that window is simply lost. Tell the
+        // relay before the socket goes away, so the party hears about it as a leave rather than
+        // as a dropped connection it has to guess about.
+        runCatching { togetherClient?.sendLeave(sessionId = null) }
         togetherRejoin = null
         togetherReconnectAttempts = 0
         togetherBroadcastJob?.cancel()
