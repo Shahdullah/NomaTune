@@ -38,6 +38,36 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
+      # The debug APK is what gets installed on real phones, so it must carry the same
+      # signature as the release app: Android treats a different signature as a different
+      # app, which forced a full re-login after every test build.
+      - name: Set up signing keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for VAR in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!VAR:-}" ]; then
+              echo "::error::$VAR repository secret is not set. Refusing to build without the permanent signing key."
+              exit 1
+            fi
+          done
+          echo "$KEYSTORE_B64" | tr -d ' \n\r\t' | base64 -d > /tmp/release.jks
+          EXPECTED_SHA256="17:C1:E0:EB:F2:1F:D9:2F:99:F5:32:D6:37:E9:DD:0A:85:D3:C7:BC:EC:56:FB:FF:D6:60:81:C4:BB:FF:84:41"
+          KEY_INFO="$(keytool -list -v -keystore /tmp/release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>&1 || true)"
+          if ! grep -qi "$EXPECTED_SHA256" <<< "$KEY_INFO"; then
+            echo "::error::Decoded keystore SHA-256 does not match the permanent NomaTune key."
+            exit 1
+          fi
+          echo "KEYSTORE_PATH=/tmp/release.jks"       >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KEY_ALIAS"                 >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD"           >> "$GITHUB_ENV"
+
       # Build GMS / Mobile / Universal debug APK for CI verification
       - name: Build debug APK
         run: ./gradlew assembleGmsMobileUniversalDebug --stacktrace

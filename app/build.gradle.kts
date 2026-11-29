@@ -162,8 +162,14 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
+            // No applicationIdSuffix: test builds must install OVER the app the user already
+            // has, not beside it. A different package name or signature means Android wipes
+            // the login and settings, which is what forced a fresh sign-in after every build.
             isDebuggable = true
+            val debugKsPath = System.getenv("KEYSTORE_PATH")
+            if (!debugKsPath.isNullOrBlank() && file(debugKsPath).exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

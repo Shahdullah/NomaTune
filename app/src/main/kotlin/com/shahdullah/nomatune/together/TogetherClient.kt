@@ -55,6 +55,8 @@ sealed interface TogetherClientEvent {
     data class ServerIssue(
         val message: String,
         val code: String? = null,
+        /** Set when the relay itself dropped this phone because it was kicked or banned. */
+        val removed: Boolean = false,
     ) : TogetherClientEvent
 
     data class Error(
@@ -565,7 +567,16 @@ class TogetherClient(
                             }
 
                             is ServerError -> {
-                                _events.tryEmit(TogetherClientEvent.ServerIssue(message = message.message, code = message.code))
+                                _events.tryEmit(
+                                    TogetherClientEvent.ServerIssue(
+                                        message = message.message,
+                                        code = message.code,
+                                        // The relay tags the message it sends a socket it is
+                                        // about to close, so the phone can stop instead of
+                                        // reconnecting into a refusal.
+                                        removed = message.code == "kick" || message.code == "ban",
+                                    ),
+                                )
                             }
 
                             else -> Unit

@@ -4278,6 +4278,20 @@ class MusicService :
 
                             is com.shahdullah.nomatune.together.TogetherClientEvent.ServerIssue -> {
                                 Timber.tag("Together").w("server issue (online) code=${event.code.orEmpty()} message=${event.message}")
+                                // Decided from the event, not from the code string, so the
+                                // removal flag the client sets is the single source of truth.
+                                if (event.removed) {
+                                    togetherWasRemoved = true
+                                    scope.launch(SilentHandler) {
+                                        togetherSessionState.value =
+                                            com.shahdullah.nomatune.together.TogetherSessionState.Error(
+                                                message = event.message,
+                                                recoverable = false,
+                                            )
+                                    }
+                                    ioScope.launch(SilentHandler) { stopTogetherInternal() }
+                                    return@collect
+                                }
                                 when (event.code) {
                                     "GUEST_CONTROL_DISABLED" -> {
                                         showTogetherNotice(event.message, key = "GUEST_CONTROL_DISABLED")
@@ -4344,6 +4358,12 @@ class MusicService :
                                     Timber.tag("Together").i(event.throwable, "socket dropped (online), keeping the party")
                                     return@collect
                                 }
+                                // The relay closing this phone's socket because the host removed
+                                // it is not a connection problem. Reopening the party was what
+                                // put the kicked guest back on the roster as "connected", and
+                                // the failure that comes with the close used to replace the
+                                // host's own wording with "Connection loop failed". Keep it.
+                                if (togetherWasRemoved) return@collect
                                 scope.launch(SilentHandler) {
                                     togetherSessionState.value =
                                         com.shahdullah.nomatune.together.TogetherSessionState.Error(
@@ -4359,6 +4379,10 @@ class MusicService :
                                     togetherIgnoreOwnDisconnect = false
                                     return@collect
                                 }
+                                // The socket ends right after a kick or ban; the host's own
+                                // wording is already on screen and must not be replaced with a
+                                // connection error, nor reopened.
+                                if (togetherWasRemoved) return@collect
                                 val current = togetherSessionState.value
                                 if (current is com.shahdullah.nomatune.together.TogetherSessionState.Idle) return@collect
                                 if (togetherRejoin != null && togetherReconnectAttempts < 5 && current is com.shahdullah.nomatune.together.TogetherSessionState.Joined) {
@@ -4411,6 +4435,7 @@ class MusicService :
                 )
             }
             togetherReconnectAttempts = 0
+            togetherWasRemoved = false
             client.connect(
                 wsUrl = wsUrl,
                 sessionId = resolved.sessionId,
@@ -5359,6 +5384,16 @@ class MusicService :
     private var togetherIgnoreOwnDisconnect = false
     private var togetherRejoin: (suspend () -> Unit)? = null
     private var togetherReconnectAttempts: Int = 0
+
+    /**
+     * True once the relay has said this phone was kicked or banned.
+     *
+     * A removed guest has no way back in: the relay refuses the handshake. Reopening anyway
+     * made him flicker into the host's party list as "connected" a second after the kick,
+     * and the failure that came with the close replaced the host's wording on screen.
+     * Cleared when a party is joined and when one is left.
+     */
+    private var togetherWasRemoved: Boolean = false
 
     /**
      * Reconnects to the party after an unexpected drop.
