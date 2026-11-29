@@ -41,6 +41,14 @@ jobs:
       # Build GMS / Mobile / Universal debug APK for CI verification
       - name: Build debug APK
         run: ./gradlew assembleGmsMobileUniversalDebug --stacktrace
+        env:
+          # Debug builds are what actually get installed on the phones for testing, so they
+          # need the same secrets the release build gets. Without this the app shipped with an
+          # empty Together token and Online parties answered "aren't available in this build".
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+          TOGETHER_BEARER_TOKEN: ${{ secrets.TOGETHER_BEARER_TOKEN }}
+          CANVAS_BEARER_TOKEN: ${{ secrets.CANVAS_BEARER_TOKEN }}
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
