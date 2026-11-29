@@ -1635,9 +1635,10 @@ fun QueueSheetContent(
     val effectiveLocked = locked || togetherForcesLock
 
     val queueWindows by playerConnection.queueWindows.collectAsState()
-    val queueLength = remember(queueWindows) {
-        queueWindows.sumOf { window -> (window.mediaItem.metadata?.duration ?: 0L) * 1000L }
-    }
+    val queueLength: Long =
+        remember(queueWindows) {
+            queueWindows.sumOf { window -> ((window.mediaItem.metadata?.duration ?: 0L) * 1000L) }
+        }
     val currentPlayingUid =
         remember(currentWindowIndex, queueWindows) {
             queueWindows.getOrNull(currentWindowIndex)?.uid
