@@ -1641,7 +1641,7 @@ fun QueueSheetContent(
         remember(queueWindows) {
             var total = 0L
             for (window in queueWindows) {
-                total += window.mediaItem.mediaMetadata.durationMs
+                total += window.mediaItem.mediaMetadata.durationMs ?: 0L
             }
             total
         }
