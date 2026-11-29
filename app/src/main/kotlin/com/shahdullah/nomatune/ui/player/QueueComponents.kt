@@ -1635,12 +1635,13 @@ fun QueueSheetContent(
     val effectiveLocked = locked || togetherForcesLock
 
     val queueWindows by playerConnection.queueWindows.collectAsState()
+    // Plain mediaItem fields only: the project has a `metadata` extension on MediaItem that
+    // is ambiguous inside this file, and the duration is already on the item.
     val queueLength: Long =
         remember(queueWindows) {
             var total = 0L
-            queueWindows.forEach { window ->
-                val duration = window.mediaItem.metadata?.duration ?: 0L
-                total += duration * 1000L
+            for (window in queueWindows) {
+                total += window.mediaItem.mediaMetadata.durationMs
             }
             total
         }
