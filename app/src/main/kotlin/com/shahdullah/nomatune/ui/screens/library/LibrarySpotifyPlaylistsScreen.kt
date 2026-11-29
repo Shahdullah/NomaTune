@@ -83,6 +83,7 @@ fun LibrarySpotifyPlaylistsScreen(
                         launchSingleTop = true
                     }
                 }
+                Unit
             }
         }
     val playerAwareBottomPadding =

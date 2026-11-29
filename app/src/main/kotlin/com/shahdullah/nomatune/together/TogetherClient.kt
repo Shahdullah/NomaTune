@@ -123,7 +123,6 @@ class TogetherClient(
             HttpClient(CIO) {
                 engine {
                     requestTimeout = 30_000
-                    endpoint { connectTimeout = 15_000 }
                 }
                 install(WebSockets) {
                     pingIntervalMillis = 25_000

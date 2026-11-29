@@ -41,7 +41,7 @@ class SpotifyPlaylistViewModel @Inject constructor(
     // The "spotify_liked_songs" route carries no playlist id, so a blank one means the
     // saved tracks rather than a broken link.
     private val isLikedSongs: Boolean =
-        playlistId.isBlank() || playlistId == LIKED_SONGS_ID
+        playlistId.isBlank()
 
     private val _uiState = MutableStateFlow(SpotifyPlaylistUiState(isLoading = true))
     val uiState: StateFlow<SpotifyPlaylistUiState> = _uiState.asStateFlow()
