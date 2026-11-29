@@ -74,6 +74,7 @@ fun BottomSheet(
     state: BottomSheetState,
     modifier: Modifier = Modifier,
     backgroundColor: Color,
+    backHandlerEnabled: Boolean = true,
     onDismiss: (() -> Unit)? = null,
     collapsedContent: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
@@ -100,7 +101,7 @@ fun BottomSheet(
                     ),
                 ),
     ) {
-        if (state.isExpandedOrExpanding) {
+        if (backHandlerEnabled && state.isExpandedOrExpanding) {
             BackHandler(onBack = state::collapseSoft)
         }
 

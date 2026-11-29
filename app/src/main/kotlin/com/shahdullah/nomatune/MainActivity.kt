@@ -163,6 +163,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.window.core.layout.WindowSizeClass
 import androidx.core.content.IntentCompat
 import coil3.imageLoader
@@ -266,8 +268,8 @@ import com.shahdullah.nomatune.ui.component.TopSearch
 import com.shahdullah.nomatune.ui.component.rememberBottomSheetState
 import com.shahdullah.nomatune.ui.component.shimmer.ShimmerTheme
 import com.shahdullah.nomatune.ui.menu.YouTubeSongMenu
+import com.shahdullah.nomatune.ui.back.BackOwnershipPolicy
 import com.shahdullah.nomatune.ui.player.BottomSheetPlayer
-import com.shahdullah.nomatune.ui.player.QueueSheetScreen
 import com.shahdullah.nomatune.ui.screens.LOGIN_URL_ARGUMENT
 import com.shahdullah.nomatune.ui.screens.Screens
 import com.shahdullah.nomatune.ui.screens.buildLoginRoute
@@ -1026,12 +1028,6 @@ class MainActivity : ComponentActivity() {
                         )
                     val bottomNavigationBarHeight by bottomNavigationBarHeightState
 
-                    // The player asks this screen to open the queue, and this screen owns it, so
-                    // it cannot end up painted underneath the player sheet.
-                    val playerExpanded = remember { mutableStateOf(false) }
-                    val showPlayerQueue = remember { mutableStateOf(false) }
-                    val queueExpanded = playerExpanded.value || showPlayerQueue.value
-
                     val playerBottomSheetState =
                         rememberBottomSheetState(
                             dismissedBound = 0.dp,
@@ -1523,6 +1519,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val playerBackDispatcherOwner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+                    val screenBackEnabled by remember(playerBottomSheetState) {
+                        derivedStateOf {
+                            BackOwnershipPolicy.screensHandleBack(
+                                isAppUpdateScreen = false,
+                                isExpandedOrExpanding = playerBottomSheetState.isExpandedOrExpanding,
+                            )
+                        }
+                    }
+                    val screenBackDispatcherOwner =
+                        rememberNavigationEventDispatcherOwner(
+                            enabled = screenBackEnabled,
+                            parent = playerBackDispatcherOwner,
+                        )
+
                     CompositionLocalProvider(
                         LocalHapticFeedback provides customHaptic,
                         LocalAnimationsDisabled provides disableAnimations,
@@ -1542,6 +1553,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides screenBackDispatcherOwner) {
                         Row {
                             AnimatedVisibility(
                                 visible = useRail && shouldShowNavigationBar,
@@ -1925,24 +1937,15 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                        BottomSheetPlayer(
-                                            state = playerBottomSheetState,
-                                            navController = navController,
-                                            pureBlack = pureBlack,
-                                            navigationProximityProvider = navigationProximityProvider,
-                                            navigationBarMode = navigationBarMode,
-                                            onExpandedStateChanged = { playerExpanded = it },
-                                            onQueueRequested = { showPlayerQueue = it },
-                                        )
-
-                                        // The queue is drawn here, above the player sheet, not inside it.
-                                        QueueSheetScreen(
-                                            visible = queueExpanded,
-                                            onDismiss = { showPlayerQueue = false },
-                                            navController = navController,
-                                            playerBottomSheetState = playerBottomSheetState,
-                                            pureBlack = pureBlack,
-                                        )
+                                        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides playerBackDispatcherOwner) {
+                                            BottomSheetPlayer(
+                                                state = playerBottomSheetState,
+                                                navController = navController,
+                                                pureBlack = pureBlack,
+                                                navigationProximityProvider = navigationProximityProvider,
+                                                navigationBarMode = navigationBarMode,
+                                            )
+                                        }
 
                                         if(useRail) return@Box
 
@@ -2231,9 +2234,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-
-                        BackHandler(enabled = playerBottomSheetState.isExpanded) {
-                            playerBottomSheetState.collapseSoft()
                         }
 
                         BottomSheetMenu(

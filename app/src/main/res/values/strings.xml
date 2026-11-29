@@ -5,6 +5,10 @@
     <string name="artists">Artists</string>
     <string name="albums">Albums</string>
     <string name="playlists">Playlists</string>
+    <plurals name="n_episode">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
     <plurals name="n_selected">
         <item quantity="other">%d selected</item>
     </plurals>
@@ -1206,4 +1210,8 @@
     <string name="queue_move_down">Move down</string>
     <string name="queue_lock">Lock queue edits</string>
     <string name="queue_unlock">Unlock queue edits</string>
+    <string name="queue_empty">Your queue is empty</string>
+    <string name="queue_recommendations_failed">Couldn’t load recommendations</string>
+    <string name="queue_action_failed">Couldn’t update the queue. Try again.</string>
+    <string name="queue_undo_unavailable">Queue changed. Unable to undo.</string>
 </resources>

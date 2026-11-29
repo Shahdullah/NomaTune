@@ -105,6 +105,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -156,6 +157,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -176,6 +178,7 @@ import coil3.toBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import me.saket.squiggles.SquigglySlider
@@ -213,17 +216,19 @@ import com.shahdullah.nomatune.extensions.togglePlayPause
 import com.shahdullah.nomatune.extensions.toggleRepeatMode
 import com.shahdullah.nomatune.models.MediaMetadata
 import com.shahdullah.nomatune.playback.PlayerConnection
+import com.shahdullah.nomatune.ui.back.BackOwnershipPolicy
 import com.shahdullah.nomatune.ui.component.BigSeekBar
 import com.shahdullah.nomatune.ui.component.BottomSheet
 import com.shahdullah.nomatune.ui.component.BottomSheetPageState
 import com.shahdullah.nomatune.ui.component.BottomSheetState
+import com.shahdullah.nomatune.ui.component.EXPANDED_ANCHOR
 import com.shahdullah.nomatune.ui.component.LocalBottomSheetPageState
 import com.shahdullah.nomatune.ui.component.LocalMenuState
 import com.shahdullah.nomatune.ui.component.MenuState
 import com.shahdullah.nomatune.ui.component.PlayerSliderTrack
 import com.shahdullah.nomatune.ui.component.ResizableIconButton
-import com.shahdullah.nomatune.ui.component.rememberBottomSheetState
 import com.shahdullah.nomatune.ui.menu.PlayerMenu
+import com.shahdullah.nomatune.viewmodels.QueueViewModel
 import com.shahdullah.nomatune.ui.screens.settings.DarkMode
 import com.shahdullah.nomatune.ui.theme.PlayerBackgroundColorUtils
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
@@ -337,13 +342,10 @@ fun BottomSheetPlayer(
     navController: NavController,
     modifier: Modifier = Modifier,
     pureBlack: Boolean,
-    /** True while the full player sheet is open. Read by the queue overlay to size itself. */
-    onExpandedStateChanged: ((Boolean) -> Unit)? = null,
-    /** Lets the player ask the host screen to show the queue above itself. */
-    onQueueRequested: ((Boolean) -> Unit)? = null,
     // Ported from ArchiveTune: lets the mini-player morph its geometry toward the dock.
     navigationProximityProvider: () -> Float = { 0f },
     navigationBarMode: NavigationBarMode = NavigationBarMode.CONNECTED,
+    queueViewModel: QueueViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val menuState = LocalMenuState.current
@@ -794,15 +796,18 @@ fun BottomSheetPlayer(
             QueuePeekHeight
         }
 
-    val dismissedBound = dynamicQueuePeekHeight + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+    val queueCollapsedHeight = dynamicQueuePeekHeight + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
 
-    val queueSheetState =
-        rememberBottomSheetState(
-            dismissedBound = dismissedBound,
-            expandedBound = state.expandedBound,
-            collapsedBound = dismissedBound,
-            initialAnchor = 0,
-        )
+    val queueVisible by queueViewModel.isQueueVisible.collectAsStateWithLifecycle()
+
+    LaunchedEffect(state, queueViewModel) {
+        snapshotFlow { state.targetAnchor }.drop(1).collect { anchor ->
+            if (anchor != EXPANDED_ANCHOR) queueViewModel.dismissQueue()
+        }
+    }
+    LaunchedEffect(aodModeEnabled, queueViewModel) {
+        if (aodModeEnabled) queueViewModel.dismissQueue()
+    }
 
     var isLyricsScreenVisible by rememberSaveable {
         mutableStateOf(false)
@@ -823,30 +828,29 @@ fun BottomSheetPlayer(
         )
     }
 
-    // The queue is its own sheet, opened by a flag. It used to be a second nested sheet whose
-    // expansion depended on animating two offsets at once; when that failed the queue button
-    // did nothing at all, which is exactly what people reported.
-    var showQueueSheet by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.isExpandedOrExpanding) { onExpandedStateChanged?.invoke(state.isExpandedOrExpanding) }
-    val openQueue: () -> Unit = {
-        isLyricsScreenVisible = false
-        // Open the queue as an overlay over whatever the player is doing.
-        // Nothing here waits on the player sheet animation, so a tap always lands.
-        showQueueSheet = true
-    }
-    LaunchedEffect(showQueueSheet) { onQueueRequested?.invoke(showQueueSheet) }
+    val openQueue =
+        remember(state, queueViewModel) {
+            {
+                isLyricsScreenVisible = false
+                if (!state.isExpandedOrExpanding) {
+                    state.expandSoft()
+                }
+                queueViewModel.openQueue()
+            }
+        }
 
     BackHandler(
         enabled =
-            showQueueSheet ||
-                queueSheetState.isExpandedOrExpanding ||
-                state.isExpandedOrExpanding,
+            BackOwnershipPolicy.playerHandlesBack(
+                aodModeEnabled = aodModeEnabled,
+                queueVisible = queueVisible,
+                isExpandedOrExpanding = state.isExpandedOrExpanding,
+            ),
     ) {
-        when {
-            showQueueSheet -> showQueueSheet = false
-            isLyricsScreenVisible && state.isExpandedOrExpanding -> isLyricsScreenVisible = false
-            queueSheetState.isExpandedOrExpanding -> queueSheetState.collapseSoft()
-            state.isExpandedOrExpanding -> state.collapseSoft()
+        if (isLyricsScreenVisible) {
+            isLyricsScreenVisible = false
+        } else {
+            state.collapseSoft()
         }
     }
 
@@ -863,6 +867,7 @@ fun BottomSheetPlayer(
 
     BottomSheet(
         state = state,
+        backHandlerEnabled = false,
         modifier =
             modifier
                 .focusRequester(focusRequester)
@@ -1291,6 +1296,8 @@ fun BottomSheetPlayer(
                                                 mediaMetadata = metadata,
                                                 navController = navController,
                                                 playerBottomSheetState = state,
+                                                sleepTimerEnabled = sleepTimerEnabled,
+                                                onSleepTimerClick = queueViewModel::sleepTimerClick,
                                                 onShowDetailsDialog = {
                                                     bottomSheetPageState.show {
                                                         ShowMediaInfo(metadata.id)
@@ -1326,7 +1333,7 @@ fun BottomSheetPlayer(
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = queueSheetState.collapsedBound)
+                                    .padding(bottom = queueCollapsedHeight)
                                     .windowInsetsPadding(
                                         WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                                     ).nestedScroll(state.preUpPostDownNestedScrollConnection),
@@ -1399,7 +1406,7 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .padding(bottom = queueSheetState.collapsedBound)
+                                        .padding(bottom = queueCollapsedHeight)
                                         .windowInsetsPadding(
                                             WindowInsets.systemBars.only(
                                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
@@ -1444,7 +1451,7 @@ fun BottomSheetPlayer(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .padding(bottom = queueSheetState.collapsedBound)
+                                    .padding(bottom = queueCollapsedHeight)
                                     .windowInsetsPadding(
                                         WindowInsets.systemBars.only(
                                             WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
@@ -1457,7 +1464,7 @@ fun BottomSheetPlayer(
                         modifier =
                             Modifier
                                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                                .padding(bottom = queueSheetState.collapsedBound + 48.dp),
+                                .padding(bottom = queueCollapsedHeight + 48.dp),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -1558,6 +1565,8 @@ fun BottomSheetPlayer(
                                                     mediaMetadata = metadata,
                                                     navController = navController,
                                                     playerBottomSheetState = state,
+                                                    sleepTimerEnabled = sleepTimerEnabled,
+                                                    onSleepTimerClick = queueViewModel::sleepTimerClick,
                                                     onShowDetailsDialog = {
                                                         bottomSheetPageState.show {
                                                             ShowMediaInfo(metadata.id)
@@ -1594,7 +1603,7 @@ fun BottomSheetPlayer(
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = queueSheetState.collapsedBound)
+                                    .padding(bottom = queueCollapsedHeight)
                                     .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                                     .nestedScroll(state.preUpPostDownNestedScrollConnection),
                         ) {
@@ -1664,7 +1673,7 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .padding(bottom = queueSheetState.collapsedBound)
+                                        .padding(bottom = queueCollapsedHeight)
                                         .windowInsetsPadding(
                                             WindowInsets.systemBars.only(
                                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
@@ -1708,7 +1717,7 @@ fun BottomSheetPlayer(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .padding(bottom = queueSheetState.collapsedBound)
+                                    .padding(bottom = queueCollapsedHeight)
                                     .windowInsetsPadding(
                                         WindowInsets.systemBars.only(
                                             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
@@ -1725,7 +1734,7 @@ fun BottomSheetPlayer(
                                     WindowInsets.systemBars.only(
                                         WindowInsetsSides.Horizontal,
                                     ),
-                                ).padding(bottom = queueSheetState.collapsedBound),
+                                ).padding(bottom = queueCollapsedHeight),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -1748,39 +1757,17 @@ fun BottomSheetPlayer(
             }
         }
 
-        val queueOnBackgroundColor = if (useBlackBackground) Color.White else MaterialTheme.colorScheme.onSurface
-        val queueSurfaceColor = if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surface
-
-        val (queueTextButtonColor, queueIconButtonColor) =
-            when (playerButtonsStyle) {
-                PlayerButtonsStyle.DEFAULT -> {
-                    Pair(queueOnBackgroundColor, queueSurfaceColor)
-                }
-
-                PlayerButtonsStyle.SECONDARY -> {
-                    Pair(
-                        MaterialTheme.colorScheme.secondary,
-                        MaterialTheme.colorScheme.onSecondary,
-                    )
-                }
-            }
-
-        Queue(
-            state = queueSheetState,
+        QueueFooter(
             playerBottomSheetState = state,
             navController = navController,
-            backgroundColor =
-                if (useBlackBackground) {
-                    Color.Black
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            onBackgroundColor = queueOnBackgroundColor,
+            viewModel = queueViewModel,
+            peekHeight = dynamicQueuePeekHeight,
+            onExpandQueue = openQueue,
+            onShowLyrics = { isLyricsScreenVisible = true },
             TextBackgroundColor = TextBackgroundColor,
             textButtonColor = textButtonColor,
             iconButtonColor = iconButtonColor,
-            onShowLyrics = { isLyricsScreenVisible = true },
-            pureBlack = pureBlack,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
 
         mediaMetadata?.let { metadata ->
@@ -1826,6 +1813,13 @@ fun BottomSheetPlayer(
         }
 
     }
+
+    Queue(
+        playerBottomSheetState = state,
+        navController = navController,
+        viewModel = queueViewModel,
+        pureBlack = useBlackBackground,
+    )
 }
 
 @Composable

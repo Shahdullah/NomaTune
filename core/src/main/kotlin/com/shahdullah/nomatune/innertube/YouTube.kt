@@ -19,6 +19,7 @@ import com.shahdullah.nomatune.innertube.models.AlbumItem
 import com.shahdullah.nomatune.innertube.models.Artist
 import com.shahdullah.nomatune.innertube.models.ArtistItem
 import com.shahdullah.nomatune.innertube.models.BrowseEndpoint
+import com.shahdullah.nomatune.innertube.models.BrowseEndpoint.BrowseEndpointContextSupportedConfigs.BrowseEndpointContextMusicConfig.Companion.MUSIC_PAGE_TYPE_TRACK_LYRICS
 import com.shahdullah.nomatune.innertube.models.GridRenderer
 import com.shahdullah.nomatune.innertube.models.MediaInfo
 import com.shahdullah.nomatune.innertube.models.MusicResponsiveListItemRenderer
@@ -112,6 +113,7 @@ object YouTube {
     private const val BROWSE_ID_EXPLORE = "FEmusic_explore"
     private const val BROWSE_ID_NEW_RELEASE_ALBUMS = "FEmusic_new_releases_albums"
     private const val BROWSE_ID_MOODS_AND_GENRES = "FEmusic_moods_and_genres"
+    private const val LYRICS_BROWSE_ID_PREFIX = "MPLYt"
 
     private val innerTube = InnerTube()
     private val accountSwitcherClient = WEB.copy(loginSupported = true)
@@ -1451,44 +1453,68 @@ object YouTube {
             endpoint.playlistSetVideoId,
             endpoint.index,
             endpoint.params,
-            continuation).body<NextResponse>()
-        val playlistPanelRenderer = response.continuationContents?.playlistPanelContinuation
-            ?: response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
-                ?.watchNextTabbedResultsRenderer?.tabs?.get(0)?.tabRenderer?.content?.musicQueueRenderer
-                ?.content?.playlistPanelRenderer!!
+            continuation
+        ).body<NextResponse>()
         val queueRenderer = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
-            ?.watchNextTabbedResultsRenderer?.tabs?.get(0)?.tabRenderer?.content?.musicQueueRenderer
-        val title = queueRenderer?.header?.musicQueueHeaderRenderer?.subtitle?.runs?.firstOrNull()?.text
-
-        // The chip row above the queue. Without this the chips were a decoration with nothing
-        // behind them; each chip carries the endpoint of the queue it switches to.
+            ?.watchNextTabbedResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.musicQueueRenderer
         val queueChips =
             queueRenderer?.subHeaderChipCloud?.chipCloudRenderer?.chips
                 .orEmpty()
                 .mapIndexedNotNull { index, chip ->
                     val renderer = chip.chipCloudChipRenderer
                     val label =
-                        renderer.text?.runs
-                            ?.joinToString("") { run -> run.text }
+                        (renderer.text?.runs?.joinToString("") { it.text } ?: renderer.text?.simpleText)
                             ?.takeIf { it.isNotBlank() }
                             ?: return@mapIndexedNotNull null
                     val command =
-                        (renderer.navigationEndpoint.watchPlaylistEndpoint
-                            ?: renderer.onDeselectedCommand?.watchPlaylistEndpoint)
-                            ?.takeIf { it.videoId.isNullOrBlank() || true }
+                        (renderer.navigationEndpoint.queueWatchEndpoint ?: renderer.onDeselectedCommand?.queueWatchEndpoint)
+                            ?.takeIf { !it.videoId.isNullOrBlank() || !it.playlistId.isNullOrBlank() }
                             ?: return@mapIndexedNotNull null
                     QueueChip(
                         id = "${renderer.uniqueId.orEmpty()}:$index",
                         title = label,
                         selected = renderer.isSelected,
                         endpoint = command,
-                        deselectEndpoint = renderer.onDeselectedCommand?.watchPlaylistEndpoint,
+                        deselectEndpoint = renderer.onDeselectedCommand?.queueWatchEndpoint,
                     )
                 }
+        val watchNextTabs = response.contents.singleColumnMusicWatchNextResultsRenderer
+            ?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs
+        val lyricsEndpoint =
+            watchNextTabs
+                ?.mapNotNull { it.tabRenderer.endpoint?.browseEndpoint }
+                ?.firstOrNull { browseEndpoint ->
+                    browseEndpoint.browseId.startsWith(LYRICS_BROWSE_ID_PREFIX) ||
+                        browseEndpoint.browseEndpointContextSupportedConfigs
+                            ?.browseEndpointContextMusicConfig
+                            ?.pageType == MUSIC_PAGE_TYPE_TRACK_LYRICS
+                } ?: watchNextTabs?.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint
+        val relatedEndpoint = watchNextTabs?.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint
+        val title = queueRenderer?.header?.musicQueueHeaderRenderer?.subtitle?.runs?.firstOrNull()?.text
+        val playlistPanelRenderer =
+            response.continuationContents?.playlistPanelContinuation
+                ?: queueRenderer?.content?.playlistPanelRenderer
+        val radioSeedVideoId =
+            endpoint.videoId
+                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { followAutomixPreview && continuation == null && endpoint.playlistId.isNullOrBlank() }
+        if (playlistPanelRenderer == null) {
+            if (radioSeedVideoId != null) {
+                return@runCatching nextSeedRadio(radioSeedVideoId, lyricsEndpoint, relatedEndpoint, queueChips)
+            }
+            return@runCatching NextResult(
+                title = title,
+                items = emptyList(),
+                lyricsEndpoint = lyricsEndpoint,
+                relatedEndpoint = relatedEndpoint,
+                continuation = null,
+                endpoint = endpoint,
+                queueChips = queueChips,
+            )
+        }
         val items = playlistPanelRenderer.contents.mapNotNull { content ->
-            content.playlistPanelVideoRenderer
-                ?.let(NextPage::fromPlaylistPanelVideoRenderer)
-                ?.let { it to content.playlistPanelVideoRenderer.selected }
+            val renderer = content.primaryVideoRenderer ?: return@mapNotNull null
+            NextPage.fromPlaylistPanelVideoRenderer(renderer)?.let { it to renderer.selected }
         }
         val songs = items.map { it.first }
         val currentIndex = items.indexOfFirst { it.second }.takeIf { it != -1 }
@@ -1499,27 +1525,48 @@ object YouTube {
                 return@runCatching next(watchPlaylistEndpoint).getOrThrow().let { result ->
                     result.copy(
                         title = title,
-                        queueChips = result.queueChips.ifEmpty { queueChips },
                         items = songs + result.items,
-                        lyricsEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint,
-                        relatedEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint,
+                        lyricsEndpoint = lyricsEndpoint,
+                        relatedEndpoint = relatedEndpoint,
                         currentIndex = currentIndex,
-                        endpoint = watchPlaylistEndpoint
+                        endpoint = watchPlaylistEndpoint,
+                        queueChips = result.queueChips.ifEmpty { queueChips },
                     )
                 }
             }
+        }
+        val panelContinuation = playlistPanelRenderer.continuations?.getContinuation()
+        if (radioSeedVideoId != null && panelContinuation == null && songs.all { it.id == radioSeedVideoId }) {
+            return@runCatching nextSeedRadio(radioSeedVideoId, lyricsEndpoint, relatedEndpoint, queueChips)
         }
         NextResult(
             title = title,
             items = songs,
             currentIndex = currentIndex,
-            lyricsEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint,
-            relatedEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint,
-            continuation = playlistPanelRenderer.continuations?.getContinuation(),
+            lyricsEndpoint = lyricsEndpoint,
+            relatedEndpoint = relatedEndpoint,
+            continuation = panelContinuation,
             endpoint = endpoint,
             queueChips = queueChips,
         )
     }
+
+    private suspend fun nextSeedRadio(
+        seedVideoId: String,
+        lyricsEndpoint: BrowseEndpoint?,
+        relatedEndpoint: BrowseEndpoint?,
+        queueChips: List<QueueChip>,
+    ): NextResult =
+        next(
+            endpoint = WatchEndpoint(videoId = seedVideoId, playlistId = "RDAMVM$seedVideoId"),
+            followAutomixPreview = false,
+        ).getOrThrow().let { result ->
+            result.copy(
+                lyricsEndpoint = result.lyricsEndpoint ?: lyricsEndpoint,
+                relatedEndpoint = result.relatedEndpoint ?: relatedEndpoint,
+                queueChips = result.queueChips.ifEmpty { queueChips },
+            )
+        }
 
     suspend fun lyrics(endpoint: BrowseEndpoint): Result<String?> = runCatching {
         val response = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params).body<BrowseResponse>()

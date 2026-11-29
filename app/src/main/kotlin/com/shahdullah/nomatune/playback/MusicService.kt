@@ -172,15 +172,20 @@ import com.shahdullah.nomatune.extensions.collectLatest
 import com.shahdullah.nomatune.extensions.currentMetadata
 import com.shahdullah.nomatune.extensions.directorySizeBytes
 import com.shahdullah.nomatune.extensions.findNextMediaItemById
+import com.shahdullah.nomatune.extensions.getCurrentQueueIndex
+import com.shahdullah.nomatune.extensions.getQueueWindows
 import com.shahdullah.nomatune.extensions.mediaItems
 import com.shahdullah.nomatune.extensions.metadata
+import com.shahdullah.nomatune.extensions.move
 import com.shahdullah.nomatune.extensions.setOffloadEnabled
 import com.shahdullah.nomatune.extensions.toMediaItem
 import com.shahdullah.nomatune.extensions.toContinuationQueue
 import com.shahdullah.nomatune.extensions.toPersistQueue
 import com.shahdullah.nomatune.extensions.toQueue
+import com.shahdullah.nomatune.innertube.pages.QueueChip
 import com.shahdullah.nomatune.lyrics.LyricsHelper
 import com.shahdullah.nomatune.models.PersistQueue
+import com.shahdullah.nomatune.models.PersistQueueEntry
 import com.shahdullah.nomatune.models.PersistPlayerState
 import com.shahdullah.nomatune.models.QueueData
 import com.shahdullah.nomatune.models.QueueType
@@ -233,6 +238,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -412,7 +418,27 @@ class MusicService :
     }
 
     private var currentQueue: Queue = EmptyQueue
+        set(value) {
+            if (field !== value && value !== recapAudioQueue) {
+                recapAudioQueue = null
+                recapQueueActive.value = false
+                setRecapMuted(false)
+            }
+            field = value
+        }
+    private var recommendationQueue: YouTubeQueue? = null
+    private var recommendationRequest: Job? = null
+    private var recommendationGeneration = 0L
+    private var recommendationSeed: String? = null
+    private var recommendationBuffer: List<MediaItem> = emptyList()
+    private var failedRecommendation: Triple<WatchEndpoint, Boolean, String?>? = null
+    private var queuePageJob: Job? = null
+    private var initialQueueJob: Job? = null
+    private var pendingQueueRemoval: QueueRemoval? = null
+    val queueRecommendations = MutableStateFlow(QueueRecommendations())
     var queueTitle: String? = null
+    private var infiniteQueueJob: Job? = null
+    private var infiniteQueueGeneration = 0L
     private val persistentStateLock = Any()
     private val persistentSaveGeneration = AtomicLong(0L)
     @Volatile
@@ -420,7 +446,6 @@ class MusicService :
     @Volatile
     private var isHydratingRestoredQueue = false
     private val restoredQueueHydrationGeneration = AtomicLong(0L)
-    private var restoredQueueBackfillJob: Job? = null
     @Volatile
     private var suppressAutoPlayback = false
     private var lastPresenceToken: String? = null
@@ -603,8 +628,6 @@ class MusicService :
     private var scrobbleManager: com.shahdullah.nomatune.utils.ScrobbleManager? = null
 
     private lateinit var widgetUpdater: MusicServiceWidgetUpdater
-
-    val autoAddedMediaIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     private var consecutivePlaybackErr = 0
 
@@ -1258,81 +1281,68 @@ class MusicService :
         }
     }
 
+    private fun Queue.Status.filterPlaybackContent(
+        hideExplicit: Boolean,
+        hideVideo: Boolean,
+    ): Queue.Status =
+        filterExplicit(hideExplicit)
+            .filterVideo(hideVideo)
+
+    private fun List<MediaItem>.filterPlaybackContent(
+        hideExplicit: Boolean,
+        hideVideo: Boolean,
+    ): List<MediaItem> =
+        filterExplicit(hideExplicit)
+            .filterVideo(hideVideo)
+
     private fun cancelRestoredQueueHydration() {
         restoredQueueHydrationGeneration.incrementAndGet()
-        restoredQueueBackfillJob?.cancel()
-        restoredQueueBackfillJob = null
         isHydratingRestoredQueue = false
     }
 
     private suspend fun restorePersistentQueue(persistedQueue: PersistQueue) {
-        cancelRestoredQueueHydration()
-        val hydrationGeneration = restoredQueueHydrationGeneration.incrementAndGet()
-        isHydratingRestoredQueue = true
-
-        val itemQueue = persistedQueue.toQueue()
-        val continuationQueue = persistedQueue.toContinuationQueue()
-        val hideExplicit = dataStore.get(HideExplicitKey, false)
-        val hideVideo = dataStore.get(HideVideoKey, false)
-        val initialStatus =
-            itemQueue
-                .getInitialStatus()
-                .filterExplicit(hideExplicit)
-                .filterVideo(hideVideo)
-
-        withContext(Dispatchers.Main) {
-            currentQueue = continuationQueue
-            queueTitle = initialStatus.title
-            refreshQueueChips()
-
-            val items = initialStatus.items
-            if (items.isEmpty()) {
-                if (hydrationGeneration == restoredQueueHydrationGeneration.get()) {
-                    isHydratingRestoredQueue = false
-                }
-                return@withContext
+        val hydrationGeneration = withContext(Dispatchers.Main.immediate) {
+            cancelRestoredQueueHydration()
+            initialQueueJob?.cancel()
+            cancelInfiniteQueueBootstrap()
+            queuePageJob?.cancel()
+            queuePageJob = null
+            resetQueueRecommendations()
+            isHydratingRestoredQueue = true
+            restoredQueueHydrationGeneration.get()
+        }
+        try {
+            val initialStatus = withContext(Dispatchers.IO) {
+                persistedQueue.toQueue().getInitialStatus().filterPlaybackContent(
+                    dataStore.get(HideExplicitKey, false),
+                    dataStore.get(HideVideoKey, false),
+                )
             }
-
-            val fullIndex = initialStatus.mediaItemIndex.coerceIn(0, items.lastIndex)
-            val windowStart = (fullIndex - 20).coerceAtLeast(0)
-            val windowEnd = (fullIndex + 50).coerceAtMost(items.size)
-
-            val initialChunk = items.subList(windowStart, windowEnd)
-            val relativeIndex = (fullIndex - windowStart).coerceIn(0, initialChunk.lastIndex)
-
-            player.setMediaItems(
-                initialChunk,
-                relativeIndex,
-                initialStatus.position,
-            )
-            player.prepare()
-            player.playWhenReady = false
-            currentMediaMetadata.value = player.currentMetadata
-            updateNotification()
-
-            if (items.size > initialChunk.size) {
-                restoredQueueBackfillJob =
-                    scope.launch(SilentHandler) {
-                        try {
-                            delay(2000)
-                            if (!isActive || player.mediaItemCount == 0) return@launch
-                            if (windowStart > 0) {
-                                player.addMediaItems(0, items.subList(0, windowStart))
-                            }
-                            if (windowEnd < items.size) {
-                                player.addMediaItems(items.subList(windowEnd, items.size))
-                            }
-                        } finally {
-                            if (hydrationGeneration == restoredQueueHydrationGeneration.get()) {
-                                isHydratingRestoredQueue = false
-                                restoredQueueBackfillJob = null
-                                if (isActive && dataStore.get(PersistentQueueKey, true) && player.mediaItemCount > 0) {
-                                    saveQueueToDisk()
-                                }
-                            }
-                        }
-                    }
-            } else {
+            withContext(Dispatchers.Main.immediate) {
+                if (hydrationGeneration != restoredQueueHydrationGeneration.get()) return@withContext
+                val source = persistedQueue.toContinuationQueue()
+                recommendationQueue = persistedQueue.recommendationData?.let { data ->
+                    YouTubeQueue(
+                        WatchEndpoint(videoId = data.videoId, playlistId = data.playlistId, params = data.endpointParams),
+                        followAutomixPreview = data.followAutomixPreview,
+                        initialContinuation = data.continuation,
+                    )
+                } ?: (source as? YouTubeQueue)?.takeIf { it.isRadio }
+                currentQueue = if (source.isRadio) EmptyQueue else source
+                queueTitle = initialStatus.title
+                if (initialStatus.items.isEmpty()) return@withContext
+                player.setMediaItems(
+                    initialStatus.items,
+                    initialStatus.mediaItemIndex.coerceIn(initialStatus.items.indices),
+                    initialStatus.position,
+                )
+                player.prepare()
+                player.playWhenReady = false
+                currentMediaMetadata.value = player.currentMetadata
+                updateNotification()
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
                 if (hydrationGeneration == restoredQueueHydrationGeneration.get()) {
                     isHydratingRestoredQueue = false
                 }
@@ -2784,32 +2794,46 @@ class MusicService :
         cancelRestoredQueueHydration()
         ensureScopesActive()
         cancelCrossfade(resetVolume = true, resetPauseAtEnd = true)
+        cancelInfiniteQueueBootstrap()
         suppressAutoPlayback = false
+        initialQueueJob?.cancel()
+        queuePageJob?.cancel()
+        queuePageJob = null
         currentQueue = queue
         queueTitle = null
-        val permanentShuffle = dataStore.get(PermanentShuffleKey, false)
+        val permanentShuffle = dataStore.get(PermanentShuffleKey, false) && queue !== recapAudioQueue
         if (!permanentShuffle) {
             player.shuffleModeEnabled = false
         }
-        
+
         clearAutomix()
-        autoAddedMediaIds.clear()
-        if (queue.preloadItem != null) {
-            player.setMediaItem(queue.preloadItem!!.toMediaItem())
-            player.prepare()
-            player.playWhenReady = playWhenReady
-        }
-        scope.launch(SilentHandler) {
+        initialQueueJob = scope.launch(SilentHandler) {
             val hideExplicit = dataStore.get(HideExplicitKey, false)
             val hideVideo = dataStore.get(HideVideoKey, false)
             val autoLoadMoreEnabled = dataStore.get(AutoLoadMoreKey, true)
-            var initialStatus =
+            val preloadItem = queue.preloadItem?.toMediaItem()?.withQueueEntry(recommended = false)
+            if (preloadItem != null) {
+                player.setMediaItem(preloadItem)
+                player.prepare()
+                player.playWhenReady = playWhenReady
+            }
+            var initialStatus = try {
                 withContext(Dispatchers.IO) {
                     queue
                         .getInitialStatus()
-                        .filterExplicit(hideExplicit)
-                        .filterVideo(hideVideo)
+                        .filterPlaybackContent(hideExplicit, hideVideo)
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to load playback queue")
+                if (currentQueue === queue) {
+                    currentQueue = EmptyQueue
+                    initialQueueJob = null
+                    Toast.makeText(this@MusicService, R.string.queue_action_failed, Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
             if (!autoLoadMoreEnabled && queue.shouldExpandToFullQueueWhenAutoLoadMoreDisabled() && queue.hasNextPage()) {
                 val expandedItems = initialStatus.items.toMutableList()
                 var pagesLoaded = 0
@@ -2819,8 +2843,7 @@ class MusicService :
                         withContext(Dispatchers.IO) {
                             queue
                                 .nextPage()
-                                .filterExplicit(hideExplicit)
-                                .filterVideo(hideVideo)
+                                .filterPlaybackContent(hideExplicit, hideVideo)
                         }
                     if (nextItems.isNotEmpty()) {
                         expandedItems += nextItems
@@ -2828,35 +2851,70 @@ class MusicService :
                 }
                 initialStatus = initialStatus.copy(items = expandedItems)
             }
+            if (currentQueue !== queue) return@launch
+            if (queue is YouTubeQueue && queue.isRadio) {
+                recommendationQueue = queue
+                queueRecommendations.value = QueueRecommendations(chips = queue.chips)
+                currentQueue = EmptyQueue
+            }
+            initialStatus = initialStatus.copy(items = initialStatus.items.map {
+                it.withQueueEntry(recommended = queue.isRadio, id = java.util.UUID.randomUUID().toString())
+            })
             if (initialStatus.title != null) {
                 queueTitle = initialStatus.title
-            refreshQueueChips()
             }
-            if (initialStatus.items.isEmpty()) return@launch
-            if (queue.preloadItem != null) {
-                player.addMediaItems(
-                    0,
-                    initialStatus.items.subList(0, initialStatus.mediaItemIndex)
-                )
-                player.addMediaItems(
-                    initialStatus.items.subList(
-                        initialStatus.mediaItemIndex + 1,
-                        initialStatus.items.size
-                    )
-                )
+            if (initialStatus.items.isEmpty() && preloadItem == null) {
+                currentQueue = EmptyQueue
+                queueTitle = null
+                initialQueueJob = null
+                player.clearMediaItems()
+                return@launch
+            }
+            if (preloadItem != null) {
+                val preloadMediaId = preloadItem.mediaId.trim()
+                val insertionIndex =
+                    initialStatus.mediaItemIndex.coerceIn(0, initialStatus.items.size)
+                val itemsBeforeCurrent =
+                    initialStatus.items
+                        .subList(0, insertionIndex)
+                        .filterNot { preloadMediaId.isNotEmpty() && it.mediaId.trim() == preloadMediaId }
+                val itemsAfterCurrent =
+                    initialStatus.items
+                        .subList(insertionIndex, initialStatus.items.size)
+                        .filterNot { preloadMediaId.isNotEmpty() && it.mediaId.trim() == preloadMediaId }
+
+                player.addMediaItems(0, itemsBeforeCurrent)
+                player.addMediaItems(itemsAfterCurrent)
                 if (player.shuffleModeEnabled) {
                     applyCurrentFirstShuffleOrder()
                 }
             } else {
                 val items = initialStatus.items
                 val index = initialStatus.mediaItemIndex
-                
+
                 player.setMediaItems(items, index, initialStatus.position)
                 player.prepare()
                 player.playWhenReady = playWhenReady
                 if (player.shuffleModeEnabled) {
                     applyCurrentFirstShuffleOrder()
                 }
+            }
+
+            initialQueueJob = null
+            if (
+                autoLoadMoreEnabled &&
+                !queue.recommendationOnlyContinuation &&
+                queue.hasNextPage() &&
+                player.mediaItemCount - player.getCurrentQueueIndex() <= 5
+            ) {
+                extendExplicitQueue()
+            }
+            if (
+                autoLoadMoreEnabled &&
+                !queue.hasNextPage() &&
+                player.mediaItemCount - player.currentMediaItemIndex <= 3
+            ) {
+                onInfiniteQueueEnabled()
             }
         }
     }
@@ -2932,130 +2990,409 @@ class MusicService :
             showTogetherNotice(getString(R.string.not_allowed), key = "GUEST_RADIO_UNSUPPORTED")
             return
         }
+        val metadata = player.currentMetadata ?: return
+        if (isCurrentPlaybackItemLocal(metadata)) return
+        initialQueueJob?.cancel()
+        cancelInfiniteQueueBootstrap()
+        queuePageJob?.cancel()
+        queuePageJob = null
+        resetQueueRecommendations()
+        currentQueue = EmptyQueue
         suppressAutoPlayback = false
-        val currentMediaMetadata = player.currentMetadata ?: return
-
-        val currentIndex = player.currentMediaItemIndex
-        val currentMediaId = currentMediaMetadata.id
-        if (currentSong.value?.song?.isLocal == true || currentMediaId.isLocalMediaId()) {
-            return
-        }
-
-        scope.launch(SilentHandler) {
-            val radioQueue = YouTubeQueue(
-                endpoint = WatchEndpoint(videoId = currentMediaId),
-                followAutomixPreview = true,
-            )
-            val initialStatus = withContext(Dispatchers.IO) {
-                radioQueue.getInitialStatus().filterExplicit(dataStore.get(HideExplicitKey, false)).filterVideo(dataStore.get(HideVideoKey, false))
-            }
-
-            if (initialStatus.title != null) {
-                queueTitle = initialStatus.title
-            refreshQueueChips()
-            }
-
-            val radioItems = initialStatus.items.filter { item ->
-                item.mediaId != currentMediaId
-            }
-            
-            if (radioItems.isNotEmpty()) {
-                val itemCount = player.mediaItemCount
-                
-                if (itemCount > currentIndex + 1) {
-                    player.removeMediaItems(currentIndex + 1, itemCount)
+        val generation = ++recommendationGeneration
+        val seedEntry = player.currentMediaItem?.queueEntryId
+        queueRecommendations.value = QueueRecommendations(loading = true)
+        recommendationRequest = scope.launch {
+            try {
+                val queue = YouTubeQueue(
+                    endpoint = WatchEndpoint(videoId = metadata.id),
+                    followAutomixPreview = true,
+                )
+                val status = withContext(Dispatchers.IO) {
+                    queue.getInitialStatus().filterPlaybackContent(
+                        dataStore.get(HideExplicitKey, false),
+                        dataStore.get(HideVideoKey, false),
+                    )
                 }
-                
-                player.addMediaItems(currentIndex + 1, radioItems)
+                if (generation != recommendationGeneration ||
+                    player.currentMediaItem?.queueEntryId != seedEntry ||
+                    player.currentMetadata?.id != metadata.id ||
+                    isTogetherGuestSession()
+                ) return@launch
+                val queuePlayer = queueEditPlayer()
+                val windows = queuePlayer.getQueueWindows()
+                val currentUid = queuePlayer.currentTimeline.getWindow(queuePlayer.currentMediaItemIndex, Timeline.Window()).uid
+                val current = windows.indexOfFirst { it.uid == currentUid }
+                val future = windows.drop(current + 1)
+                removeQueueWindows(queuePlayer, future)
+                val items = status.items.filterNot { it.mediaId == metadata.id }
+                appendRecommendations(items)
+                recommendationQueue = queue
+                recommendationSeed = metadata.id
+                queueTitle = status.title ?: queueTitle
+                queueRecommendations.value = QueueRecommendations(chips = queue.chips)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to start radio")
+                if (generation == recommendationGeneration) {
+                    queueRecommendations.value = QueueRecommendations(failed = true)
+                }
+            } finally {
+                if (generation == recommendationGeneration) {
+                    recommendationRequest = null
+                    queueRecommendations.value = queueRecommendations.value.copy(loading = false)
+                }
             }
-
-            currentQueue = radioQueue
         }
     }
 
     fun clearAutomix() {
-        autoAddedMediaIds.clear()
+        resetQueueRecommendations()
     }
 
-    fun onInfiniteQueueDisabled() {
-        infiniteQueueLoading.value = false
-        val currentIndex = player.currentMediaItemIndex
-        val idsToRemove = synchronized(autoAddedMediaIds) { autoAddedMediaIds.toSet() }
-        if (idsToRemove.isEmpty()) {
-            return
-        }
-        for (i in player.mediaItemCount - 1 downTo 0) {
-            if (i == currentIndex) continue
-            val item = player.getMediaItemAt(i)
-            if (item.mediaId in idsToRemove) {
-                player.removeMediaItem(i)
-            }
-        }
-        autoAddedMediaIds.clear()
+    fun adoptQueueContinuation(
+        queue: Queue,
+        title: String?,
+    ) {
+        if (isTogetherGuestSession()) return
+        clearQueueContinuation()
+        currentQueue = queue
+        queueTitle = title
+    }
+
+    fun clearQueueContinuation() {
+        if (isTogetherGuestSession()) return
+        cancelRestoredQueueHydration()
+        initialQueueJob?.cancel()
+        queuePageJob?.cancel()
+        queuePageJob = null
+        cancelInfiniteQueueBootstrap()
+        resetQueueRecommendations()
         currentQueue = EmptyQueue
     }
 
-    /** The queue's chip row (All / Familiar / Popular / Discover / Deep cuts). */
-    val queueChips =
-        MutableStateFlow<List<com.shahdullah.nomatune.innertube.pages.QueueChip>>(emptyList())
-
-    private fun refreshQueueChips() {
-        queueChips.value = (currentQueue as? com.shahdullah.nomatune.playback.queues.YouTubeQueue)?.chips.orEmpty()
+    private fun resetQueueRecommendations() {
+        recommendationGeneration++
+        recommendationRequest?.cancel()
+        recommendationRequest = null
+        recommendationQueue = null
+        recommendationSeed = null
+        recommendationBuffer = emptyList()
+        failedRecommendation = null
+        queueRecommendations.value = QueueRecommendations()
     }
 
-    /**
-     * Switches the queue to the one a chip points at, the way the reference player does it:
-     * the chip carries a watch-playlist endpoint, so selecting it loads that queue.
-     */
-    fun selectQueueChip(endpoint: com.shahdullah.nomatune.innertube.models.WatchEndpoint) {
-        scope.launch(SilentHandler) {
-            val currentMeta = player.currentMetadata
-            val queue =
-                com.shahdullah.nomatune.playback.queues.YouTubeQueue(
-                    endpoint = endpoint,
-                    preloadItem = currentMeta,
-                )
-            playQueue(queue, playWhenReady = player.playWhenReady)
+    fun refreshQueueRecommendations(force: Boolean = false) {
+        val metadata = player.currentMetadata ?: return
+        if (!dataStore.get(AutoLoadMoreKey, true) ||
+            isCurrentPlaybackItemLocal(metadata) ||
+            isTogetherGuestSession()
+        ) return
+        val active = recommendationQueue ?: (currentQueue as? YouTubeQueue)?.takeIf { it.isRadio }
+        val chips = queueRecommendations.value.chips.ifEmpty {
+            active?.chips.orEmpty().ifEmpty { currentQueue.queueChips }
+        }
+        if (recommendationRequest?.isActive == true || infiniteQueueJob?.isActive == true) return
+        if (force) {
+            failedRecommendation?.let { (endpoint, replace, id) ->
+                requestRecommendations(endpoint, replace, id)
+                return
+            }
+            if (queueRecommendations.value.failed && currentQueue.hasNextPage()) {
+                extendExplicitQueue()
+                return
+            }
+        }
+        if (!force && queueRecommendations.value.failed) return
+        if (!force && chips.isNotEmpty()) {
+            queueRecommendations.value = QueueRecommendations(chips = chips)
+            return
+        }
+        if (!force && (recommendationRequest?.isActive == true || recommendationSeed == metadata.id)) return
+        requestRecommendations(active?.endpoint ?: WatchEndpoint(videoId = metadata.id), replace = false)
+    }
+
+    fun selectQueueChip(id: String) {
+        if (isTogetherGuestSession() || !dataStore.get(AutoLoadMoreKey, true)) return
+        if (queueRecommendations.value.pendingChipId == id) return
+        val chip = queueRecommendations.value.chips.firstOrNull { it.id == id } ?: return
+        val endpoint = if (chip.selected) chip.deselectEndpoint ?: return else chip.endpoint
+        requestRecommendations(endpoint, replace = true, chipId = id)
+    }
+
+    private fun requestRecommendations(endpoint: WatchEndpoint, replace: Boolean, chipId: String? = null) {
+        val seed = player.currentMetadata ?: return
+        if (isCurrentPlaybackItemLocal(seed)) return
+        val queuePlayer = queueEditPlayer()
+        recommendationRequest?.cancel()
+        if (replace) {
+            cancelInfiniteQueueBootstrap()
+        }
+        val generation = ++recommendationGeneration
+        val source = currentQueue
+        val seedEntry = queuePlayer.currentMediaItem?.queueEntryId
+        recommendationSeed = seed.id
+        val previous = queueRecommendations.value
+        failedRecommendation = null
+        queueRecommendations.value = previous.copy(loading = true, pendingChipId = chipId, failed = false)
+        recommendationRequest = scope.launch {
+            try {
+                val queue = YouTubeQueue(endpoint, followAutomixPreview = chipId == null)
+                val status = withContext(Dispatchers.IO) {
+                    queue.getInitialStatus().filterPlaybackContent(
+                        dataStore.get(HideExplicitKey, false),
+                        dataStore.get(HideVideoKey, false),
+                    )
+                }
+                if (generation != recommendationGeneration ||
+                    currentQueue !== source ||
+                    queueEditPlayer() !== queuePlayer ||
+                    queuePlayer.currentMediaItem?.queueEntryId != seedEntry ||
+                    queuePlayer.currentMetadata?.id != seed.id ||
+                    !dataStore.get(AutoLoadMoreKey, true) ||
+                    isTogetherGuestSession()
+                ) return@launch
+                val updated = previous.acceptResponse(queue.chips, chipId)
+                queue.updateChips(updated.chips)
+                if (replace) {
+                    val incoming = recommendationItems(status.items)
+                    replaceUpcomingRecommendations(incoming)
+                    recommendationQueue = queue
+                    recommendationBuffer = emptyList()
+                    if (currentQueue.recommendationOnlyContinuation) {
+                        queuePageJob?.cancel()
+                        queuePageJob = null
+                        currentQueue = EmptyQueue
+                    }
+                } else {
+                    val active = recommendationQueue
+                    if (active == null) {
+                        recommendationQueue = queue
+                        recommendationBuffer = status.items
+                    } else {
+                        active.updateChips(updated.chips)
+                    }
+                }
+                queueRecommendations.value = updated
+                if (replace) saveQueueToDisk()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to update queue recommendations")
+                if (generation == recommendationGeneration) {
+                    failedRecommendation = Triple(endpoint, replace, chipId)
+                    queueRecommendations.value = previous.copy(loading = false, pendingChipId = null, failed = true)
+                }
+            } finally {
+                if (generation == recommendationGeneration) {
+                    recommendationRequest = null
+                    queueRecommendations.value = queueRecommendations.value.copy(loading = false, pendingChipId = null)
+                    if (!queueRecommendations.value.failed &&
+                        recommendationBuffer.isNotEmpty() &&
+                        player.mediaItemCount - player.currentMediaItemIndex <= 3
+                    ) {
+                        onInfiniteQueueEnabled()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun recommendationItems(items: List<MediaItem>): List<MediaItem> {
+        val queuePlayer = queueEditPlayer()
+        val replaced = upcomingRecommendationWindows(queuePlayer).mapTo(mutableSetOf()) { it.uid }
+        val known = queuePlayer.getQueueWindows()
+            .filterNot { it.uid in replaced }
+            .mapTo(mutableSetOf()) { it.mediaItem.mediaId }
+        return items.filter { known.add(it.mediaId) }.map { it.withQueueEntry(recommended = true) }
+    }
+
+    private fun upcomingRecommendationWindows(queuePlayer: Player = queueEditPlayer()): List<Timeline.Window> {
+        val timeline = queuePlayer.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val windows = queuePlayer.getQueueWindows()
+        val currentUid = timeline.getWindow(queuePlayer.currentMediaItemIndex, Timeline.Window()).uid
+        val current = windows.indexOfFirst { it.uid == currentUid }
+        return if (current < 0) emptyList() else windows.drop(current + 1).filter { it.mediaItem.isQueueRecommendation }
+    }
+
+    private fun applyQueueTraversal(queuePlayer: Player, order: List<Any>) {
+        if (queuePlayer !is ExoPlayer || !queuePlayer.shuffleModeEnabled) return
+        val timeline = queuePlayer.currentTimeline
+        val indices = (0 until timeline.windowCount).associate { index ->
+            timeline.getWindow(index, Timeline.Window()).uid to index
+        }
+        val retained = order.mapNotNull(indices::get).distinct()
+        val seen = retained.toHashSet()
+        val remaining = (0 until timeline.windowCount).filterNot { it in seen }
+        queuePlayer.setShuffleOrder(DefaultShuffleOrder((retained + remaining).toIntArray(), System.currentTimeMillis()))
+    }
+
+    private fun insertedQueueUids(queuePlayer: Player, items: List<MediaItem>): List<Any> {
+        val windows = queuePlayer.getQueueWindows().associateBy { it.mediaItem.queueEntryId }
+        return items.mapNotNull { windows[it.queueEntryId]?.uid }
+    }
+
+    private fun removeQueueWindows(queuePlayer: Player, windows: List<Timeline.Window>) {
+        val removed = windows.mapTo(mutableSetOf()) { it.uid }
+        val timeline = queuePlayer.currentTimeline
+        val indices = (0 until timeline.windowCount).filter { index ->
+            timeline.getWindow(index, Timeline.Window()).uid in removed
+        }
+        indices.asReversed().forEach(queuePlayer::removeMediaItem)
+    }
+
+    private fun appendRecommendations(items: List<MediaItem>) {
+        val queuePlayer = queueEditPlayer()
+        val order = queuePlayer.getQueueWindows().map { it.uid }
+        queuePlayer.addMediaItems(items)
+        applyQueueTraversal(queuePlayer, order + insertedQueueUids(queuePlayer, items))
+    }
+
+    private fun replaceUpcomingRecommendations(items: List<MediaItem>) {
+        val queuePlayer = queueEditPlayer()
+        val upcoming = upcomingRecommendationWindows(queuePlayer)
+        val removed = upcoming.mapTo(mutableSetOf()) { it.uid }
+        val traversal = queuePlayer.getQueueWindows().filterNot { it.uid in removed }.map { it.uid }
+        removeQueueWindows(queuePlayer, upcoming)
+        queuePlayer.addMediaItems(items)
+        applyQueueTraversal(queuePlayer, traversal + insertedQueueUids(queuePlayer, items))
+    }
+
+    fun onInfiniteQueueDisabled() {
+        cancelInfiniteQueueBootstrap()
+        resetQueueRecommendations()
+        val queuePlayer = queueEditPlayer()
+        removeQueueWindows(queuePlayer, upcomingRecommendationWindows(queuePlayer))
+        if (currentQueue.recommendationOnlyContinuation) {
+            queuePageJob?.cancel()
+            queuePageJob = null
+            currentQueue = EmptyQueue
         }
     }
 
     fun onInfiniteQueueEnabled() {
-        val currentMeta = player.currentMetadata ?: return
-        if (infiniteQueueLoading.value) return
+        val metadata = player.currentMetadata ?: return
+        if (isCurrentPlaybackItemLocal(metadata) || isTogetherGuestSession()) return
+        if (infiniteQueueJob?.isActive == true ||
+            recommendationRequest?.isActive == true ||
+            queuePageJob?.isActive == true ||
+            initialQueueJob?.isActive == true ||
+            currentQueue.hasNextPage()
+        ) return
+        val active = recommendationQueue
+        if (active != null && recommendationBuffer.isEmpty() && !active.hasNextPage()) return
+        val generation = ++infiniteQueueGeneration
+        val recommendationVersion = recommendationGeneration
+        val seedId = metadata.id
+        val source = currentQueue
         infiniteQueueLoading.value = true
-
-        scope.launch(SilentHandler) {
+        infiniteQueueJob = scope.launch {
             try {
-                val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMeta.id), followAutomixPreview = true)
-                val status = withContext(Dispatchers.IO) { radioQueue.getInitialStatus() }
-
-                val existingIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                val newItems = status.items.filter { it.mediaId !in existingIds }
-
-                if (newItems.isNotEmpty()) {
-                    player.addMediaItems(newItems)
-                    newItems.forEach { autoAddedMediaIds.add(it.mediaId) }
+                val queue = active
+                    ?: YouTubeQueue(WatchEndpoint(videoId = seedId), followAutomixPreview = true)
+                val buffered = recommendationBuffer
+                val fetchPage = recommendationQueue === queue && buffered.isEmpty() && queue.hasNextPage()
+                val (page, items) = withContext(Dispatchers.IO) {
+                    val page = if (fetchPage) queue.fetchNextPage() else null
+                    val items = when {
+                        buffered.isNotEmpty() -> buffered
+                        page != null -> page.items.map { it.toMediaItem().withQueueEntry(recommended = true) }
+                        else -> queue.getInitialStatus().items
+                    }
+                    page to items.filterPlaybackContent(dataStore.get(HideExplicitKey, false), dataStore.get(HideVideoKey, false))
                 }
-
-                currentQueue = radioQueue
-
-                if (player.playbackState == Player.STATE_ENDED || player.mediaItemCount == player.currentMediaItemIndex + 1) {
-                    player.seekToNext()
-                    player.play()
+                if (generation != infiniteQueueGeneration ||
+                    recommendationVersion != recommendationGeneration ||
+                    currentQueue !== source ||
+                    !dataStore.get(AutoLoadMoreKey, true) ||
+                    isTogetherGuestSession()
+                ) return@launch
+                page?.let(queue::acceptNextPage)
+                val known = (0 until player.mediaItemCount).mapTo(mutableSetOf()) { player.getMediaItemAt(it).mediaId }
+                val additions = items.filter { known.add(it.mediaId) }.map { it.withQueueEntry(recommended = true) }
+                val resumeAfterEnd = player.playbackState == Player.STATE_ENDED && player.playWhenReady
+                appendRecommendations(additions)
+                if (resumeAfterEnd && player.hasNextMediaItem()) player.seekToNextMediaItem()
+                recommendationBuffer = emptyList()
+                recommendationQueue = queue
+                recommendationSeed = seedId
+                val updated = queueRecommendations.value.acceptResponse(queue.chips)
+                queue.updateChips(updated.chips)
+                queueRecommendations.value = updated
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to load queue recommendations")
+                if (generation == infiniteQueueGeneration) {
+                    queueRecommendations.value = queueRecommendations.value.copy(failed = true)
                 }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to bootstrap auto-queue")
             } finally {
-                infiniteQueueLoading.value = false
+                if (generation == infiniteQueueGeneration) {
+                    infiniteQueueJob = null
+                    infiniteQueueLoading.value = false
+                }
             }
         }
     }
 
+    private fun extendExplicitQueue() {
+        if (queuePageJob?.isActive == true || initialQueueJob?.isActive == true || !currentQueue.hasNextPage()) return
+        val queue = currentQueue
+        queueRecommendations.value = queueRecommendations.value.copy(failed = false)
+        queuePageJob = scope.launch {
+            try {
+                val items = withContext(Dispatchers.IO) {
+                    queue.nextPage().filterPlaybackContent(
+                        dataStore.get(HideExplicitKey, false),
+                        dataStore.get(HideVideoKey, false),
+                    )
+                }
+                if (currentQueue !== queue || player.playbackState == STATE_IDLE) return@launch
+                val queuePlayer = queueEditPlayer()
+                val knownEntries = queuePlayer.getQueueWindows().mapNotNullTo(mutableSetOf()) { it.mediaItem.metadata?.setVideoId }
+                val additions = items.filter { item ->
+                    item.metadata?.setVideoId?.takeIf { it.isNotBlank() }?.let(knownEntries::add) ?: true
+                }.map { it.withQueueEntry() }
+                val windows = queuePlayer.getQueueWindows()
+                val upcoming = upcomingRecommendationWindows(queuePlayer).mapTo(mutableSetOf()) { it.uid }
+                val position = windows.indexOfFirst { it.uid in upcoming }.takeIf { it >= 0 } ?: windows.size
+                if (queuePlayer.shuffleModeEnabled) {
+                    queuePlayer.addMediaItems(additions)
+                    val order = windows.map { it.uid }
+                    applyQueueTraversal(queuePlayer, order.take(position) + insertedQueueUids(queuePlayer, additions) + order.drop(position))
+                } else {
+                    queuePlayer.addMediaItems(position, additions)
+                }
+                if (queue.recommendationOnlyContinuation) {
+                    queueRecommendations.value = queueRecommendations.value.acceptResponse(queue.queueChips)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to extend explicit queue")
+                queueRecommendations.value = queueRecommendations.value.copy(failed = true)
+            }
+        }
+    }
+
+    private fun cancelInfiniteQueueBootstrap() {
+        infiniteQueueGeneration++
+        infiniteQueueJob?.cancel()
+        infiniteQueueJob = null
+        infiniteQueueLoading.value = false
+    }
+
     fun stopAndClearPlayback(clearPersistentState: Boolean = false) {
         cancelRestoredQueueHydration()
+        initialQueueJob?.cancel()
+        queuePageJob?.cancel()
+        queuePageJob = null
+        cancelInfiniteQueueBootstrap()
+        resetQueueRecommendations()
         suppressAutoPlayback = true
         cancelCrossfade(resetVolume = true, resetPauseAtEnd = true)
-        clearAutomix()
         currentQueue = EmptyQueue
         queueTitle = null
         waitingForNetworkConnection.value = false
@@ -3105,9 +3442,62 @@ class MusicService :
                 null
             }
 
-        player.addMediaItems(insertionIndex, items)
+        player.addMediaItems(insertionIndex, items.map { it.withQueueEntry(recommended = false, id = java.util.UUID.randomUUID().toString()) })
         playNextShuffleOrder?.let(player::setShuffleOrder)
         player.prepare()
+    }
+
+    internal fun removeQueueItems(windows: List<Timeline.Window>): QueueRemoval? {
+        if (isTogetherGuestSession()) return null
+        return QueueRemoval.remove(queueEditPlayer(), windows).also { pendingQueueRemoval = it }
+    }
+
+    internal fun restoreQueueItems(removal: QueueRemoval): Boolean {
+        if (pendingQueueRemoval !== removal || isTogetherGuestSession()) return false
+        pendingQueueRemoval = null
+        return removal.restore(queueEditPlayer())
+    }
+
+    internal fun discardQueueRemoval(removal: QueueRemoval) {
+        if (pendingQueueRemoval === removal) pendingQueueRemoval = null
+    }
+
+    private fun queueEditPlayer(): Player = player
+
+    fun moveQueueItemToNext(mediaItemIndex: Int) {
+        val currentIndex = player.currentMediaItemIndex
+        if (
+            player.mediaItemCount < 2 ||
+            currentIndex == C.INDEX_UNSET ||
+            mediaItemIndex !in 0 until player.mediaItemCount ||
+            mediaItemIndex == currentIndex
+        ) {
+            return
+        }
+
+        if (player.shuffleModeEnabled) {
+            val shuffledIndices = player.getQueueWindows().map { it.firstPeriodIndex }.toMutableList()
+            val sourcePosition = shuffledIndices.indexOf(mediaItemIndex)
+            val currentPosition = shuffledIndices.indexOf(currentIndex)
+            if (sourcePosition == -1 || currentPosition == -1) return
+
+            val destinationPosition = (currentPosition + 1).coerceAtMost(shuffledIndices.lastIndex)
+            if (sourcePosition == destinationPosition) return
+
+            shuffledIndices.move(sourcePosition, destinationPosition)
+            player.setShuffleOrder(
+                DefaultShuffleOrder(
+                    shuffledIndices.toIntArray(),
+                    System.currentTimeMillis(),
+                ),
+            )
+            return
+        }
+
+        val destinationIndex = (currentIndex + 1).coerceAtMost(player.mediaItemCount - 1)
+        if (mediaItemIndex != destinationIndex) {
+            player.moveMediaItem(mediaItemIndex, destinationIndex)
+        }
     }
 
     fun addToQueue(items: List<MediaItem>) {
@@ -3132,7 +3522,7 @@ class MusicService :
             return
         }
         suppressAutoPlayback = false
-        player.addMediaItems(items)
+        player.addMediaItems(items.map { it.withQueueEntry(recommended = false, id = java.util.UUID.randomUUID().toString()) })
         player.prepare()
     }
 
@@ -5713,6 +6103,17 @@ class MusicService :
         }
     }
 
+    if (recommendationRequest?.isActive == true &&
+        recommendationSeed != null &&
+        recommendationSeed != mediaItem?.mediaId
+    ) {
+        recommendationGeneration++
+        recommendationRequest?.cancel()
+        recommendationRequest = null
+        recommendationSeed = null
+        queueRecommendations.value = queueRecommendations.value.copy(loading = false, pendingChipId = null)
+    }
+
     val timelineEmpty = player.currentTimeline.isEmpty || player.mediaItemCount == 0 || player.currentMediaItem == null
     currentMediaMetadata.value = if (timelineEmpty) null else (mediaItem?.metadata ?: player.currentMetadata)
 
@@ -5720,34 +6121,18 @@ class MusicService :
 
     scrobbleManager?.onSongStop()
 
-    if (!timelineEmpty &&
-        dataStore.get(AutoLoadMoreKey, true) &&
-        reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
-        player.repeatMode == REPEAT_MODE_OFF
-    ) {
-        // No redundant seeding update check.
-    }
-
     // Auto-load more from queue if available
     if (!suppressAutoPlayback &&
         !timelineEmpty &&
         dataStore.get(AutoLoadMoreKey, true) &&
-        reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
-        player.mediaItemCount - player.currentMediaItemIndex <= 5 &&
+        player.mediaItemCount - player.getCurrentQueueIndex() <= 5 &&
         currentQueue.hasNextPage() &&
-        player.repeatMode == REPEAT_MODE_OFF
+        (!currentQueue.recommendationOnlyContinuation ||
+            (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && player.repeatMode == REPEAT_MODE_OFF))
     ) {
-        scope.launch(SilentHandler) {
-            val mediaItems =
-                currentQueue.nextPage().filterExplicit(dataStore.get(HideExplicitKey, false)).filterVideo(dataStore.get(HideVideoKey, false))
-            if (player.playbackState != STATE_IDLE) {
-                player.addMediaItems(mediaItems.drop(1))
-            } else {
-                try { DiscordPresenceManager.stop() } catch (_: Exception) {}
-            }
-        }
+        extendExplicitQueue()
     }
-    
+
     if (!suppressAutoPlayback &&
         !timelineEmpty &&
         dataStore.get(AutoLoadMoreKey, true) &&
@@ -5756,28 +6141,7 @@ class MusicService :
         player.mediaItemCount - player.currentMediaItemIndex <= 3 &&
         !currentQueue.hasNextPage()
     ) {
-        scope.launch(SilentHandler) {
-            if (suppressAutoPlayback || player.mediaItemCount == 0) return@launch
-            
-            val currentMediaMetadata = player.currentMetadata ?: return@launch
-            val currentMediaId = currentMediaMetadata.id.trim().ifBlank { return@launch }
-            
-            try {
-                val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMediaId), followAutomixPreview = true)
-                val status = withContext(Dispatchers.IO) { radioQueue.getInitialStatus() }
-                
-                val queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                val newItems = status.items.filter { it.mediaId !in queueIds }
-                
-                if (newItems.isNotEmpty()) {
-                    player.addMediaItems(newItems)
-                    newItems.forEach { autoAddedMediaIds.add(it.mediaId) }
-                }
-                currentQueue = radioQueue
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to inject YouTube replacement queue")
-            }
-        }
+        onInfiniteQueueEnabled()
     }
 
     if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
@@ -5796,6 +6160,14 @@ class MusicService :
     }
 }
 
+    private fun isCurrentPlaybackItemLocal(currentMediaMetadata: com.shahdullah.nomatune.models.MediaMetadata): Boolean =
+        currentSong.value?.song?.isLocal == true ||
+            currentMediaMetadata.id.trim().isLocalMediaId() ||
+            player.currentMediaItem
+                ?.localConfiguration
+                ?.uri
+                ?.shouldBypassPlayerCache() == true
+
     override fun onPlaybackStateChanged(@Player.State playbackState: Int) {
     super.onPlaybackStateChanged(playbackState)
 
@@ -5804,6 +6176,14 @@ class MusicService :
         enqueueCurrentHistorySessionForFinalization()
             if (!isCrossfading || playbackState == Player.STATE_IDLE) {
                 cancelCrossfade(resetVolume = true, resetPauseAtEnd = true)
+            }
+            if (playbackState == Player.STATE_ENDED &&
+                !suppressAutoPlayback &&
+                dataStore.get(AutoLoadMoreKey, true) &&
+                player.repeatMode == REPEAT_MODE_OFF &&
+                player.currentMediaItem != null
+            ) {
+                onInfiniteQueueEnabled()
             }
     } else if (playbackState == Player.STATE_READY) {
         scheduleCrossfade()
@@ -7278,7 +7658,8 @@ private fun onMediaItemTransitionInternal() {
                     return@withContext null
                 }
 
-                val mediaItemsSnapshot = player.mediaItems.mapNotNull { it.toPersistableMetadata() }
+                val entrySnapshot = player.mediaItems.mapNotNull { item -> item.toPersistableMetadata()?.let { it to item } }
+                val mediaItemsSnapshot = entrySnapshot.map { it.first }
                 if (mediaItemsSnapshot.isEmpty()) return@withContext null
 
                 val currentMediaItemIndex = player.currentMediaItemIndex
@@ -7288,6 +7669,19 @@ private fun onMediaItemTransitionInternal() {
                     items = mediaItemsSnapshot,
                     mediaItemIndex = currentMediaItemIndex,
                     position = currentPosition,
+                ).copy(
+                    entryMetadata = entrySnapshot.map { (_, item) ->
+                        PersistQueueEntry(item.queueEntryId ?: java.util.UUID.randomUUID().toString(), item.isQueueRecommendation)
+                    },
+                    recommendationData = recommendationQueue?.let { queue ->
+                        QueueData.YouTubeData(
+                            videoId = queue.endpoint.videoId,
+                            playlistId = queue.endpoint.playlistId,
+                            endpointParams = queue.endpoint.params,
+                            followAutomixPreview = queue.followAutomixPreview,
+                            continuation = queue.continuation,
+                        )
+                    },
                 )
                 val persistPlayerState = PersistPlayerState(
                     playWhenReady = player.playWhenReady,

@@ -82,6 +82,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -337,11 +338,16 @@ fun TextFieldDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     initialTextFieldValue: TextFieldValue = TextFieldValue(), // legacy
+    textFieldValue: String? = null,
+    onTextFieldValueChange: ((String) -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
     singleLine: Boolean = true,
     autoFocus: Boolean = true,
+    enabled: Boolean = true,
+    dismissOnDone: Boolean = true,
     maxLines: Int = if (singleLine) 1 else 10,
     keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     isInputValid: (String) -> Boolean = { it.isNotEmpty() },
     onDone: (String) -> Unit = {},
 
@@ -354,6 +360,7 @@ fun TextFieldDialog(
     extraContent: (@Composable () -> Unit)? = null,
 ) {
     val legacyFieldState = remember { mutableStateOf(initialTextFieldValue) }
+    val currentLegacyValue = textFieldValue ?: legacyFieldState.value.text
 
     val focusRequester = remember { FocusRequester() }
 
@@ -376,17 +383,19 @@ fun TextFieldDialog(
             }
 
             val isValid = textFields?.all { isInputValid(it.second.text) }
-                ?: isInputValid(legacyFieldState.value.text)
+                ?: isInputValid(currentLegacyValue)
 
             TextButton(
-                enabled = isValid,
+                enabled = enabled && isValid,
                 onClick = {
                     if (textFields != null && onDoneMultiple != null) {
                         onDoneMultiple(textFields.map { it.second.text })
                     } else {
-                        onDone(legacyFieldState.value.text)
+                        onDone(currentLegacyValue)
                     }
-                    onDismiss()
+                    if (dismissOnDone) {
+                        onDismiss()
+                    }
                 },
                 shapes = ButtonDefaults.shapes(),
             ) {
@@ -401,15 +410,20 @@ fun TextFieldDialog(
                         value = value,
                         onValueChange = { onTextFieldsChange?.invoke(index, it) },
                         placeholder = { Text(label) },
+                        enabled = enabled,
                         singleLine = singleLine,
                         maxLines = maxLines,
                         colors = OutlinedTextFieldDefaults.colors(),
                         keyboardOptions = keyboardOptions,
+                        visualTransformation = visualTransformation,
                         keyboardActions = KeyboardActions(
                             onDone = {
-                                if (onDoneMultiple != null) {
+                                val areFieldsValid = textFields.all { isInputValid(it.second.text) }
+                                if (enabled && areFieldsValid && onDoneMultiple != null) {
                                     onDoneMultiple(textFields.map { it.second.text })
-                                    onDismiss()
+                                    if (dismissOnDone) {
+                                        onDismiss()
+                                    }
                                 }
                             },
                         ),
@@ -419,19 +433,53 @@ fun TextFieldDialog(
                             .then(if (index == 0) Modifier.focusRequester(focusRequester) else Modifier)
                     )
                 }
-            } else {
+            } else if (textFieldValue != null) {
                 TextField(
-                    value = legacyFieldState.value,
-                    onValueChange = { legacyFieldState.value = it },
+                    value = textFieldValue,
+                    onValueChange = { value -> onTextFieldValueChange?.invoke(value) },
                     placeholder = placeholder,
+                    enabled = enabled,
                     singleLine = singleLine,
                     maxLines = maxLines,
                     colors = OutlinedTextFieldDefaults.colors(),
                     keyboardOptions = keyboardOptions,
+                    visualTransformation = visualTransformation,
                     keyboardActions = KeyboardActions(
                         onDone = {
-                            onDone(legacyFieldState.value.text)
-                            onDismiss()
+                            if (enabled && isInputValid(textFieldValue)) {
+                                onDone(textFieldValue)
+                                if (dismissOnDone) {
+                                    onDismiss()
+                                }
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+            } else {
+                TextField(
+                    value = legacyFieldState.value,
+                    onValueChange = {
+                        legacyFieldState.value = it
+                        onTextFieldValueChange?.invoke(it.text)
+                    },
+                    placeholder = placeholder,
+                    enabled = enabled,
+                    singleLine = singleLine,
+                    maxLines = maxLines,
+                    colors = OutlinedTextFieldDefaults.colors(),
+                    keyboardOptions = keyboardOptions,
+                    visualTransformation = visualTransformation,
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (enabled && isInputValid(legacyFieldState.value.text)) {
+                                onDone(legacyFieldState.value.text)
+                                if (dismissOnDone) {
+                                    onDismiss()
+                                }
+                            }
                         },
                     ),
                     modifier = Modifier

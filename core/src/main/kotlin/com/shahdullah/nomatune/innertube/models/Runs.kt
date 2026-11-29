@@ -16,13 +16,14 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class Runs(
-    val runs: List<Run>?,
+    val runs: List<Run>? = null,
+    val simpleText: String? = null,
 )
 
 @Serializable
 data class Run(
     val text: String,
-    val navigationEndpoint: NavigationEndpoint?,
+    val navigationEndpoint: NavigationEndpoint? = null,
 )
 
 fun List<Run>.splitBySeparator(): List<List<Run>> {
@@ -52,4 +53,18 @@ fun List<List<Run>>.clean(): List<List<Run>> =
 fun List<Run>.oddElements() =
     filterIndexed { index, _ ->
         index % 2 == 0
+    }
+
+fun List<Run>.toArtists(): List<Artist> =
+    mapNotNull { run ->
+        val endpoint = run.navigationEndpoint?.browseEndpoint ?: return@mapNotNull null
+        if (!endpoint.isArtistEndpoint && !endpoint.browseId.startsWith("UC")) return@mapNotNull null
+        run.text
+            .takeIf(String::isNotBlank)
+            ?.let { name ->
+                Artist(
+                    name = name,
+                    id = endpoint.browseId,
+                )
+            }
     }

@@ -15,10 +15,14 @@ package com.shahdullah.nomatune.playback.queues
 import androidx.media3.common.MediaItem
 import com.shahdullah.nomatune.extensions.ExtraIsMusicVideo
 import com.shahdullah.nomatune.extensions.metadata
+import com.shahdullah.nomatune.innertube.pages.QueueChip
 import com.shahdullah.nomatune.models.MediaMetadata
 
 interface Queue {
     val preloadItem: MediaMetadata?
+    val isRadio: Boolean get() = false
+    val recommendationOnlyContinuation: Boolean get() = isRadio
+    val queueChips: List<QueueChip> get() = emptyList()
 
     suspend fun getInitialStatus(): Status
 

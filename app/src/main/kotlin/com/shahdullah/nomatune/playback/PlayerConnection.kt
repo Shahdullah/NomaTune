@@ -35,9 +35,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+
+data class PlayerQueueSnapshot(
+    val windows: List<Timeline.Window> = emptyList(),
+    val currentIndex: Int = -1,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerConnection(
@@ -75,6 +81,8 @@ class PlayerConnection(
         }
 
     val queueTitle = MutableStateFlow<String?>(null)
+    private val _queue = MutableStateFlow(PlayerQueueSnapshot())
+    val queue = _queue.asStateFlow()
     val queueWindows = MutableStateFlow<List<Timeline.Window>>(emptyList())
     val currentMediaItemIndex = MutableStateFlow(-1)
     val currentWindowIndex = MutableStateFlow(-1)
@@ -98,14 +106,21 @@ class PlayerConnection(
         playWhenReady.value = player.playWhenReady
         playbackParameters.value = player.playbackParameters
         queueTitle.value = service.queueTitle
-        queueWindows.value = player.getQueueWindows()
-        currentWindowIndex.value = player.getCurrentQueueIndex()
-        currentMediaItemIndex.value = player.currentMediaItemIndex
+        refreshQueue()
         shuffleModeEnabled.value = player.shuffleModeEnabled
         repeatMode.value = player.repeatMode
         if (player.mediaItemCount > 0 && service.currentMediaMetadata.value == null) {
             service.currentMediaMetadata.value = player.currentMetadata
         }
+    }
+
+    private fun refreshQueue() {
+        val windows = player.getQueueWindows()
+        val currentIndex = player.getCurrentQueueIndex()
+        _queue.value = PlayerQueueSnapshot(windows, currentIndex)
+        queueWindows.value = windows
+        currentWindowIndex.value = currentIndex
+        currentMediaItemIndex.value = player.currentMediaItemIndex
     }
 
     fun playQueue(queue: Queue) {
@@ -121,6 +136,17 @@ class PlayerConnection(
     fun playNext(items: List<MediaItem>) {
         service.playNext(items)
     }
+
+    fun moveQueueItemToNext(mediaItemIndex: Int) {
+        service.moveQueueItemToNext(mediaItemIndex)
+    }
+
+    internal fun removeQueueItems(windows: List<Timeline.Window>): QueueRemoval? =
+        service.removeQueueItems(windows)
+
+    internal fun restoreQueueItems(removal: QueueRemoval): Boolean = service.restoreQueueItems(removal)
+
+    internal fun discardQueueRemoval(removal: QueueRemoval) = service.discardQueueRemoval(removal)
 
     fun addToQueue(item: MediaItem) = addToQueue(listOf(item))
 
@@ -190,8 +216,7 @@ class PlayerConnection(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        currentMediaItemIndex.value = player.currentMediaItemIndex
-        currentWindowIndex.value = player.getCurrentQueueIndex()
+        refreshQueue()
         updateCanSkipPreviousAndNext()
     }
 
@@ -199,17 +224,14 @@ class PlayerConnection(
         timeline: Timeline,
         reason: Int,
     ) {
-        queueWindows.value = player.getQueueWindows()
         queueTitle.value = service.queueTitle
-        currentMediaItemIndex.value = player.currentMediaItemIndex
-        currentWindowIndex.value = player.getCurrentQueueIndex()
+        refreshQueue()
         updateCanSkipPreviousAndNext()
     }
 
     override fun onShuffleModeEnabledChanged(enabled: Boolean) {
         shuffleModeEnabled.value = enabled
-        queueWindows.value = player.getQueueWindows()
-        currentWindowIndex.value = player.getCurrentQueueIndex()
+        refreshQueue()
         updateCanSkipPreviousAndNext()
     }
 
