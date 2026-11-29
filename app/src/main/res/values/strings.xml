@@ -1199,6 +1199,9 @@
     <!-- Together: relay password, typed on the phone when a build ships without it. -->
     <string name="together_relay_password">Relay password</string>
     <string name="together_relay_password_hint">Paste the relay password</string>
-    <string name="together_relay_password_value">Set in Settings</string>
+    <string name="together_relay_password_value">Included in this build</string>
     <string name="together_lan_unavailable">The local network refused the party socket. Allow NomaTune near-by device / local network access, or use an Online party.</string>
+    <string name="together_bad_password">The relay refused the password. Clear the Relay password field in this screen so the app uses the one built in, then start again.</string>
+    <string name="together_relay_password_value">Included in this build</string>
+    <string name="together_relay_password_overridden">Typed on this phone - tap to clear</string>
 </resources>

@@ -199,6 +199,9 @@ fun MusicTogetherScreen(
     val scrollBehavior = appBarScrollBehavior()
     val screenState by viewModel.state.collectAsStateWithLifecycle()
     val partySize by viewModel.partySize.collectAsStateWithLifecycle()
+    // Whether a password typed on this phone is shadowing the one built into the app.
+    val relayPasswordOverridden by viewModel.relayPasswordOverride.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshRelayPasswordOverride() }
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val useSupportingPane = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
@@ -451,6 +454,8 @@ private fun LazyListScope.sessionSection(
                 join = model.join,
                 partySize = partySize,
                 onPartySizeChange = viewModel::setPartySize,
+                relayPasswordOverridden = relayPasswordOverridden,
+                onClearRelayPassword = viewModel::clearRelayPasswordOverride,
                 viewModel = viewModel,
                 modifier = itemMotion().padding(top = TogetherSpacing.md),
             )
@@ -1579,6 +1584,8 @@ private fun SetupPanel(
     join: MusicTogetherJoinUiModel,
     partySize: Int,
     onPartySizeChange: (Int) -> Unit,
+    relayPasswordOverridden: Boolean,
+    onClearRelayPassword: () -> Unit,
     viewModel: MusicTogetherViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -1626,6 +1633,8 @@ private fun SetupPanel(
                         host = host,
                         partySize = partySize,
                         onPartySizeChange = onPartySizeChange,
+                        relayPasswordOverridden = relayPasswordOverridden,
+                        onClearRelayPassword = onClearRelayPassword,
                         viewModel = viewModel,
                     )
                 SetupMode.Join -> JoinSetup(join = join, viewModel = viewModel)
@@ -1639,6 +1648,8 @@ private fun HostSetup(
     host: MusicTogetherHostUiModel,
     partySize: Int,
     onPartySizeChange: (Int) -> Unit,
+    relayPasswordOverridden: Boolean,
+    onClearRelayPassword: () -> Unit,
     viewModel: MusicTogetherViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(TogetherSpacing.md)) {
@@ -1708,10 +1719,24 @@ private fun HostSetup(
                 ValueRow(
                     iconResId = R.drawable.link,
                     title = stringResource(R.string.together_relay_password),
-                    value = stringResource(R.string.together_relay_password_value),
+                    value =
+                        stringResource(
+                            if (relayPasswordOverridden) {
+                                R.string.together_relay_password_overridden
+                            } else {
+                                R.string.together_relay_password_value
+                            },
+                        ),
                     monospace = false,
                     shape = segmentShape(index = 1, count = 2),
-                    onClick = viewModel::openRelayPasswordDialog,
+                    // Tapping an active override clears it: that is the fix for a wrong
+                    // password, so it should not need a dialog to find.
+                    onClick =
+                        if (relayPasswordOverridden) {
+                            onClearRelayPassword
+                        } else {
+                            viewModel::openRelayPasswordDialog
+                        },
                 )
             }
         }

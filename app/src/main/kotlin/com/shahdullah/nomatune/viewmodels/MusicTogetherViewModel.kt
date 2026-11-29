@@ -306,6 +306,38 @@ class MusicTogetherViewModel
         // screen the user saw: the value looked wrong before anything was tapped.
         private val _partySize = MutableStateFlow(MinPartySize)
         val partySize: StateFlow<Int> = _partySize.asStateFlow()
+        /**
+         * Whether a password typed on this phone is in use.
+         *
+         * A typed value overrides the one built into the app. When that happens and the
+         * value is wrong, every request is refused - so the screen has to say that an
+         * override is active rather than leaving the user to wonder.
+         */
+        private val _relayPasswordOverride = MutableStateFlow(false)
+        val relayPasswordOverride: StateFlow<Boolean> = _relayPasswordOverride.asStateFlow()
+
+        fun refreshRelayPasswordOverride() {
+            viewModelScope.launch(Dispatchers.IO) {
+                val saved =
+                    runCatching {
+                        context.dataStore.getAsync(
+                            com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey,
+                        )
+                    }.getOrNull()
+                _relayPasswordOverride.value = !saved.isNullOrBlank()
+            }
+        }
+
+        /** Drops the typed password, so the value built into the app is used again. */
+        fun clearRelayPasswordOverride() {
+            viewModelScope.launch(Dispatchers.IO) {
+                context.dataStore.edit { prefs ->
+                    prefs.remove(com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey)
+                }
+                _relayPasswordOverride.value = false
+            }
+        }
+
         private val welcomeDismissedThisSession = MutableStateFlow(false)
         private val welcomeDontShowAgain = MutableStateFlow(true)
         private val activityLog = MutableStateFlow(MusicTogetherActivityLogUiModels(emptyList()))
@@ -454,6 +486,7 @@ class MusicTogetherViewModel
                         prefs[com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey] = trimmed
                     }
                 }
+                _relayPasswordOverride.value = trimmed.isNotBlank()
                 dialog.value = MusicTogetherDialogUiState.None
             }
         }
