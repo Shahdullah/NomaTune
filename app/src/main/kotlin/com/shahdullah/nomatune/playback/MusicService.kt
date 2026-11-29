@@ -3217,7 +3217,9 @@ class MusicService :
                         com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey,
                     )
                 if (removed) {
-                    dataStore.edit { it.remove(TogetherBearerTokenOverrideKey) }
+                    dataStore.edit {
+                        it.remove(com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey)
+                    }
                 }
                 removed
             }
