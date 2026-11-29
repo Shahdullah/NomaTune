@@ -92,6 +92,20 @@ import com.shahdullah.nomatune.ui.menu.PlayerMenu
 import com.shahdullah.nomatune.ui.utils.ShowMediaInfo
 import com.shahdullah.nomatune.utils.makeTimeString
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import androidx.media3.common.Timeline
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.asPaddingValues
+import android.widget.Toast
 
 /**
  * Current Song Header shown at the top of the queue
@@ -99,7 +113,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun CurrentSongHeader(
-    sheetState: BottomSheetState,
+    sheetState: Any,
     mediaMetadata: MediaMetadata?,
     liked: Boolean,
     isPlaying: Boolean,
@@ -130,7 +144,10 @@ fun CurrentSongHeader(
             .fillMaxWidth()
             .background(backgroundColor)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .bottomSheetDraggable(sheetState)
+            .then(
+                (sheetState as? BottomSheetState)?.let { Modifier.bottomSheetDraggable(it) }
+                    ?: Modifier,
+            )
             .padding(horizontal = 16.dp)
             .padding(top = 20.dp, bottom = 8.dp)
     ) {
@@ -1560,6 +1577,213 @@ fun QueueCollapsedContentV9(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The queue as a sheet of its own.
+ *
+ * The old queue was a second bottom sheet stacked on the player sheet, and opening it meant
+ * animating both sheets' nested offsets. Expanding a sheet that was already expanded, or whose
+ * bounds collapsed onto each other, left it invisible - so the card and the row of pills both
+ * looked like dead buttons. This is a plain modal sheet, opened by a boolean, so there is
+ * nothing that can silently fail to move.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun QueueSheetContent(
+    onDismiss: () -> Unit,
+    navController: NavController,
+    pureBlack: Boolean,
+    onShowLyrics: () -> Unit,
+    onSleepTimerClick: () -> Unit,
+    playerBottomSheetState: BottomSheetState,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val playerConnection = LocalPlayerConnection.current ?: return
+    val menuState = LocalMenuState.current
+    val bottomSheetPageState = LocalBottomSheetPageState.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val repeatMode by playerConnection.repeatMode.collectAsState()
+    val currentWindowIndex by playerConnection.currentWindowIndex.collectAsState()
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val currentSong by playerConnection.currentSong.collectAsState(initial = null)
+    val queueTitle by playerConnection.queueTitle.collectAsState()
+    val togetherSessionState by playerConnection.service.togetherSessionState.collectAsState()
+    var infiniteQueueEnabled by rememberPreference(AutoLoadMoreKey, defaultValue = true)
+    var locked by rememberPreference(QueueEditLockKey, defaultValue = true)
+    val togetherForcesLock =
+        togetherSessionState is com.shahdullah.nomatune.together.TogetherSessionState.Joined &&
+            (togetherSessionState as com.shahdullah.nomatune.together.TogetherSessionState.Joined).role is
+            com.shahdullah.nomatune.together.TogetherRole.Guest
+    val effectiveLocked = locked || togetherForcesLock
+
+    val queueWindows by playerConnection.queueWindows.collectAsState()
+    val queueLength = remember(queueWindows) {
+        queueWindows.sumOf { window -> (window.mediaItem.metadata?.duration ?: 0L) * 1000L }
+    }
+    val currentPlayingUid =
+        remember(currentWindowIndex, queueWindows) {
+            queueWindows.getOrNull(currentWindowIndex)?.uid
+        }
+
+    val surfaceColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface
+    val onSurfaceColor = if (pureBlack) Color.White else MaterialTheme.colorScheme.onSurface
+
+    fun removeWindow(window: Timeline.Window) {
+        if (effectiveLocked) {
+            Toast.makeText(context, R.string.not_allowed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        playerConnection.player.removeMediaItem(window.firstPeriodIndex)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetMaxWidth = Dp.Unspecified,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = surfaceColor,
+        contentColor = onSurfaceColor,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = rememberLazyListState(),
+                contentPadding =
+                    WindowInsets.systemBars
+                        .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                        .asPaddingValues(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(key = "queue_header") {
+                    CurrentSongHeader(
+                        sheetState = sheetState,
+                        mediaMetadata = mediaMetadata,
+                        liked = currentSong?.song?.liked == true,
+                        isPlaying = isPlaying,
+                        repeatMode = repeatMode,
+                        shuffleModeEnabled = playerConnection.player.shuffleModeEnabled,
+                        locked = effectiveLocked,
+                        songCount = queueWindows.size,
+                        queueDuration = queueLength.toInt(),
+                        infiniteQueueEnabled = infiniteQueueEnabled,
+                        infiniteQueueLoading = false,
+                        backgroundColor = surfaceColor,
+                        onBackgroundColor = onSurfaceColor,
+                        queueTitle = queueTitle,
+                        onToggleLike = { playerConnection.service.toggleLike() },
+                        onMenuClick = {
+                            menuState.show {
+                                PlayerMenu(
+                                    mediaMetadata = mediaMetadata,
+                                    navController = navController,
+                                    playerBottomSheetState = playerBottomSheetState,
+                                    isQueueTrigger = true,
+                                    onRemoveFromQueue = {
+                                        queueWindows.getOrNull(currentWindowIndex)?.let(::removeWindow)
+                                    },
+                                    onShowDetailsDialog = {
+                                        mediaMetadata?.id?.let { id ->
+                                            bottomSheetPageState.show { ShowMediaInfo(id) }
+                                        }
+                                    },
+                                    onDismiss = menuState::dismiss,
+                                )
+                            }
+                        },
+                        onClearQueueClick = {
+                            if (!effectiveLocked && currentWindowIndex in queueWindows.indices) {
+                                queueWindows
+                                    .filterIndexed { index, _ -> index != currentWindowIndex }
+                                    .reversed()
+                                    .forEach { window ->
+                                        runCatching {
+                                            playerConnection.player.removeMediaItem(window.firstPeriodIndex)
+                                        }
+                                    }
+                            }
+                        },
+                        onRepeatClick = { playerConnection.player.toggleRepeatMode() },
+                        onShuffleClick = {
+                            playerConnection.player.shuffleModeEnabled =
+                                !playerConnection.player.shuffleModeEnabled
+                        },
+                        onLockClick = {
+                            if (togetherForcesLock) {
+                                Toast.makeText(context, R.string.not_allowed, Toast.LENGTH_SHORT).show()
+                            } else {
+                                locked = !locked
+                            }
+                        },
+                        onInfiniteQueueClick = {
+                            infiniteQueueEnabled = !infiniteQueueEnabled
+                            if (infiniteQueueEnabled) {
+                                playerConnection.service.onInfiniteQueueEnabled()
+                            } else {
+                                playerConnection.service.onInfiniteQueueDisabled()
+                            }
+                        },
+                    )
+                }
+
+                itemsIndexed(
+                    items = queueWindows,
+                    key = { _, window -> window.uid.hashCode() },
+                ) { index, window ->
+                    val metadata = window.mediaItem.metadata
+                    if (metadata != null) {
+                        MediaMetadataListItem(
+                            mediaMetadata = metadata,
+                            isActive = window.uid == currentPlayingUid,
+                            isPlaying = isPlaying && window.uid == currentPlayingUid,
+                            shouldLoadImage = index < 24,
+                            trailingContent = {
+                                IconButton(
+                                    onClick = {
+                                        menuState.show {
+                                            PlayerMenu(
+                                                mediaMetadata = metadata,
+                                                navController = navController,
+                                                playerBottomSheetState = playerBottomSheetState,
+                                                isQueueTrigger = true,
+                                                onRemoveFromQueue = { removeWindow(window) },
+                                                onShowDetailsDialog = {
+                                                    bottomSheetPageState.show { ShowMediaInfo(metadata.id) }
+                                                },
+                                                onDismiss = menuState::dismiss,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.more_vert),
+                                        contentDescription = null,
+                                    )
+                                }
+                            },
+                            modifier =
+                                Modifier.clickable {
+                                    playerConnection.player.seekTo(index, 0L)
+                                },
+                        )
+                    }
+                }
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()),
+            )
         }
     }
 }

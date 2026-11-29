@@ -818,16 +818,17 @@ fun BottomSheetPlayer(
         )
     }
 
-    val openQueue =
-        remember(state, queueSheetState) {
-            {
-                isLyricsScreenVisible = false
-                if (!state.isExpandedOrExpanding) {
-                    state.expandSoft()
-                }
-                queueSheetState.expandSoft()
-            }
+    // The queue is its own sheet, opened by a flag. It used to be a second nested sheet whose
+    // expansion depended on animating two offsets at once; when that failed the queue button
+    // did nothing at all, which is exactly what people reported.
+    var showQueueSheet by rememberSaveable { mutableStateOf(false) }
+    val openQueue: () -> Unit = {
+        isLyricsScreenVisible = false
+        if (!state.isExpandedOrExpanding) {
+            state.expandSoft()
         }
+        showQueueSheet = true
+    }
 
     BackHandler(
         enabled =
@@ -1755,6 +1756,20 @@ fun BottomSheetPlayer(
                     )
                 }
             }
+
+        if (showQueueSheet) {
+            QueueSheetContent(
+                onDismiss = { showQueueSheet = false },
+                navController = navController,
+                pureBlack = pureBlack,
+                onShowLyrics = {
+                    showQueueSheet = false
+                    isLyricsScreenVisible = true
+                },
+                onSleepTimerClick = { showSleepTimerDialog = true },
+                playerBottomSheetState = state,
+            )
+        }
 
         Queue(
             state = queueSheetState,
