@@ -385,7 +385,7 @@ fun BottomSheetPlayer(
 
     val playerButtonsStyle by rememberEnumPreference(
         key = PlayerButtonsStyleKey,
-        defaultValue = PlayerButtonsStyle.DEFAULT,
+        defaultValue = PlayerButtonsStyle.SECONDARY,
     )
 
     val isSystemInDarkTheme = isSystemInDarkTheme()
@@ -451,7 +451,7 @@ fun BottomSheetPlayer(
 
     val aodModeEnabled by playerConnection.aodModeEnabled.collectAsStateWithLifecycle()
     val (thumbnailCornerRadius) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 8f)
-    val nomatuneCanvasEnabled by rememberPreference(NomaTuneCanvasKey, false)
+    val nomatuneCanvasEnabled by rememberPreference(NomaTuneCanvasKey, true)
     val lowDataModeActive = rememberLowDataModeActive()
     val (maxCanvasCacheSize, _) =
         rememberPreference(

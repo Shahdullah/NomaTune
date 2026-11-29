@@ -362,7 +362,7 @@ class MusicService :
     private val audioQuality by enumPreference(
         this,
         AudioQualityKey,
-        com.shahdullah.nomatune.constants.AudioQuality.AUTO
+        com.shahdullah.nomatune.constants.AudioQuality.HIGHEST
     )
     private val preferredStreamClient by enumPreference(
         this,

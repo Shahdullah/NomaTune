@@ -1013,7 +1013,7 @@ class MainActivity : ComponentActivity() {
                         remember(hazeState) { Modifier.hazeSource(hazeState) }
                     val navigationBarBackgroundStyle by rememberEnumPreference(
                         NavigationBarBackgroundStyleKey,
-                        defaultValue = NavigationBarBackgroundStyle.THEME,
+                        defaultValue = NavigationBarBackgroundStyle.GLASS,
                     )
                     val navigationBarMode by rememberEnumPreference(
                         NavigationBarModeKey,

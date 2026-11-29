@@ -153,7 +153,7 @@ fun Thumbnail(
     val (enableHapticFeedback) = rememberPreference(EnableHapticFeedbackKey, true)
 
     val hidePlayerThumbnail by rememberPreference(HidePlayerThumbnailKey, false)
-    val nomaTuneCanvasEnabled by rememberPreference(NomaTuneCanvasKey, false)
+    val nomaTuneCanvasEnabled by rememberPreference(NomaTuneCanvasKey, true)
     val lowDataModeActive = rememberLowDataModeActive()
     val playerDesignStyle by rememberEnumPreference(
         key = PlayerDesignStyleKey,

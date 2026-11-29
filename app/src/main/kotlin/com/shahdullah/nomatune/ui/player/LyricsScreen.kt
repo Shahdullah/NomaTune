@@ -154,7 +154,7 @@ fun LyricsScreen(
     val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
 
     val (enableHapticFeedback) = rememberPreference(EnableHapticFeedbackKey, true)
-    val lyricsMode by rememberEnumPreference(LyricsModeKey, LyricsMode.ENHANCED)
+    val lyricsMode by rememberEnumPreference(LyricsModeKey, LyricsMode.V2)
 
     val hapticClick = remember(enableHapticFeedback, view) {
         {

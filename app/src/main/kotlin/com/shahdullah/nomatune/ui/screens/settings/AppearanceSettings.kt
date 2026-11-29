@@ -168,7 +168,7 @@ fun AppearanceSettings(
     val (nomatuneCanvasEnabled, onNomaTuneCanvasEnabledChange) =
         rememberPreference(
             NomaTuneCanvasKey,
-            defaultValue = false,
+            defaultValue = true,
         )
     val (thumbnailCornerRadius, onThumbnailCornerRadiusChange) =
         rememberPreference(
@@ -194,7 +194,7 @@ fun AppearanceSettings(
     val (navigationBarBackground, onNavigationBarBackgroundChange) =
         rememberEnumPreference(
             NavigationBarBackgroundStyleKey,
-            defaultValue = NavigationBarBackgroundStyle.THEME,
+            defaultValue = NavigationBarBackgroundStyle.GLASS,
         )
     val (navigationBarMode, onNavigationBarModeChange) =
         rememberEnumPreference(
@@ -225,7 +225,7 @@ fun AppearanceSettings(
     val (playerButtonsStyle, onPlayerButtonsStyleChange) =
         rememberEnumPreference(
             PlayerButtonsStyleKey,
-            defaultValue = PlayerButtonsStyle.DEFAULT,
+            defaultValue = PlayerButtonsStyle.SECONDARY,
         )
     val (sliderStyle, onSliderStyleChange) =
         rememberEnumPreference(
