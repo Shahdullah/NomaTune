@@ -2897,6 +2897,7 @@ fun V9PlayerContent(
             onCollapseClick = onCollapseClick,
             onQueueClick = onQueueClick,
             onLyricsClick = onLyricsClick,
+            onSleepTimerClick = onSleepTimerClick,
             onTitleClick = onTitleClick,
             onArtistClick = onArtistClick,
             onPreviousClick = playerConnection::seekToPrevious,
@@ -2927,6 +2928,7 @@ fun V9PlayerContent(
             onCollapseClick = onCollapseClick,
             onQueueClick = onQueueClick,
             onLyricsClick = onLyricsClick,
+            onSleepTimerClick = onSleepTimerClick,
             onTitleClick = onTitleClick,
             onArtistClick = onArtistClick,
             onPreviousClick = playerConnection::seekToPrevious,
@@ -2960,6 +2962,7 @@ private fun V9PortraitContent(
     onCollapseClick: () -> Unit,
     onQueueClick: () -> Unit,
     onLyricsClick: () -> Unit,
+    onSleepTimerClick: () -> Unit,
     onPreviousClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -3073,6 +3076,16 @@ private fun V9PortraitContent(
                 onNextClick = onNextClick,
             )
 
+            Spacer(Modifier.height(if (compactHeight) 18.dp else 24.dp))
+
+            V9ActionRow(
+                containerColor = textButtonColor.copy(alpha = 0.16f),
+                iconColor = textBackgroundColor,
+                onQueueClick = onQueueClick,
+                onSleepTimerClick = onSleepTimerClick,
+                onLyricsClick = onLyricsClick,
+            )
+
             Spacer(Modifier.weight(1f))
         }
     }
@@ -3099,6 +3112,7 @@ private fun V9LandscapeContent(
     onCollapseClick: () -> Unit,
     onQueueClick: () -> Unit,
     onLyricsClick: () -> Unit,
+    onSleepTimerClick: () -> Unit,
     onPreviousClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -3993,6 +4007,92 @@ fun PlayerBackground(
 
             else -> {
                 // DEFAULT or other modes - no background
+            }
+        }
+    }
+}
+
+/**
+ * Queue / sleep timer / lyrics, under the transport controls.
+ *
+ * The reference player puts these three actions here as equal pills. NomaTune already had
+ * the same three actions scattered elsewhere, which is why the queue looked like it could
+ * not be opened from this screen at all.
+ */
+@Composable
+private fun V9ActionRow(
+    containerColor: Color,
+    iconColor: Color,
+    onQueueClick: () -> Unit,
+    onSleepTimerClick: () -> Unit,
+    onLyricsClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        V9ActionPill(
+            iconRes = R.drawable.queue_music,
+            label = stringResource(R.string.queue),
+            containerColor = containerColor,
+            iconColor = iconColor,
+            onClick = onQueueClick,
+            modifier = Modifier.weight(1f),
+        )
+        V9ActionPill(
+            iconRes = R.drawable.bedtime,
+            label = null,
+            containerColor = containerColor,
+            iconColor = iconColor,
+            onClick = onSleepTimerClick,
+            modifier = Modifier.width(56.dp).height(48.dp),
+        )
+        V9ActionPill(
+            iconRes = R.drawable.lyrics,
+            label = stringResource(R.string.lyrics),
+            containerColor = containerColor,
+            iconColor = iconColor,
+            onClick = onLyricsClick,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun V9ActionPill(
+    iconRes: Int,
+    label: String?,
+    containerColor: Color,
+    iconColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier.height(48.dp),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                tint = iconColor,
+                modifier = Modifier.size(20.dp),
+            )
+            if (label != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = iconColor,
+                    maxLines = 1,
+                )
             }
         }
     }

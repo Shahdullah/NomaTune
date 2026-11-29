@@ -841,6 +841,7 @@ fun Queue(
                     infiniteQueueLoading = infiniteQueueLoading,
                     backgroundColor = backgroundColor,
                     onBackgroundColor = onBackgroundColor,
+                    queueTitle = queueTitle,
                     onToggleLike = {
                         playerConnection.service.toggleLike()
                     },

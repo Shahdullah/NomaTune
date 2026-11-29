@@ -802,6 +802,22 @@ fun BottomSheetPlayer(
     var isLyricsScreenVisible by rememberSaveable {
         mutableStateOf(false)
     }
+    // V9 shows the sleep timer as a pill, so it needs its own dialog.
+    var showV9SleepTimerDialog by remember { mutableStateOf(false) }
+    if (showV9SleepTimerDialog) {
+        SleepTimerDialog(
+            onDismiss = { showV9SleepTimerDialog = false },
+            onConfirm = { minutes ->
+                showV9SleepTimerDialog = false
+                playerConnection.service.sleepTimer.start(minutes)
+            },
+            onEndOfSong = {
+                showV9SleepTimerDialog = false
+                playerConnection.service.sleepTimer.start(-1)
+            },
+        )
+    }
+
     val openQueue =
         remember(state, queueSheetState) {
             {
@@ -1406,6 +1422,13 @@ fun BottomSheetPlayer(
                             onCollapseClick = { state.collapseSoft() },
                             onQueueClick = openQueue,
                             onLyricsClick = { isLyricsScreenVisible = true },
+                            onSleepTimerClick = {
+                                if (playerConnection.service.sleepTimer.isActive) {
+                                    playerConnection.service.sleepTimer.clear()
+                                } else {
+                                    showV9SleepTimerDialog = true
+                                }
+                            },
                             onSliderValueChange = onSliderValueChange,
                             onSliderValueChangeFinished = onSliderValueChangeFinished,
                             landscape = true,
@@ -1664,6 +1687,13 @@ fun BottomSheetPlayer(
                             onCollapseClick = { state.collapseSoft() },
                             onQueueClick = openQueue,
                             onLyricsClick = { isLyricsScreenVisible = true },
+                            onSleepTimerClick = {
+                                if (playerConnection.service.sleepTimer.isActive) {
+                                    playerConnection.service.sleepTimer.clear()
+                                } else {
+                                    showV9SleepTimerDialog = true
+                                }
+                            },
                             onSliderValueChange = onSliderValueChange,
                             onSliderValueChangeFinished = onSliderValueChangeFinished,
                             modifier =

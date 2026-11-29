@@ -112,6 +112,7 @@ fun CurrentSongHeader(
     infiniteQueueLoading: Boolean,
     backgroundColor: Color,
     onBackgroundColor: Color,
+    queueTitle: String? = null,
     onToggleLike: () -> Unit,
     onMenuClick: () -> Unit,
     onClearQueueClick: () -> Unit,
@@ -147,6 +148,29 @@ fun CurrentSongHeader(
                     .background(onBackgroundColor.copy(alpha = 0.4f))
             )
         }
+
+        // The queue names itself: "Queue", then where it came from - the playlist, album or
+        // mix it was started from. Without this the panel was a list of songs with no title.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.queue),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = onBackgroundColor
+            )
+            if (!queueTitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = queueTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = onBackgroundColor.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
