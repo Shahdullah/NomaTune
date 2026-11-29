@@ -41,7 +41,8 @@ jobs:
       # Debug builds are signed with the project's own debug key, NOT the release key.
       # The release key belongs to releases only; a debuggable build must never be signed
       # with it. The key file is committed at app/persistent-debug.keystore, so every debug
-      # APK carries the same signature and installs over the previous debug build.
+      # APK carries the same signature and installs over the previous debug build. The debug
+      # build also uses the .debug package name, so it installs beside the real app.
       - name: Set up debug signing key
         shell: bash
         run: |

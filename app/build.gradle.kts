@@ -162,8 +162,10 @@ android {
             )
         }
         debug {
-            // No applicationIdSuffix: test builds must install OVER the debug build the user
-            // already has, not beside it.
+            // A separate package so a test build can sit BESIDE the installed app instead of
+            // fighting it: the main app keeps its login and this one installs next to it. Debug
+            // builds carry the project's own key, which can never overwrite the release app.
+            applicationIdSuffix = ".debug"
             isDebuggable = true
             // Signed with the committed debug key, never the release key. The release key is
             // for releases; signing a debuggable build with it was wrong. The key lives in the
