@@ -162,13 +162,24 @@ android {
             )
         }
         debug {
-            // No applicationIdSuffix: test builds must install OVER the app the user already
-            // has, not beside it. A different package name or signature means Android wipes
-            // the login and settings, which is what forced a fresh sign-in after every build.
+            // No applicationIdSuffix: test builds must install OVER the debug build the user
+            // already has, not beside it.
             isDebuggable = true
-            val debugKsPath = System.getenv("KEYSTORE_PATH")
-            if (!debugKsPath.isNullOrBlank() && file(debugKsPath).exists()) {
-                signingConfig = signingConfigs.getByName("release")
+            // Signed with the committed debug key, never the release key. The release key is
+            // for releases; signing a debuggable build with it was wrong. The key lives in the
+            // repo so every debug APK has the same signature and installs over the last one.
+            val debugKsPath =
+                System.getenv("DEBUG_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+                    ?: "persistent-debug.keystore"
+            val debugKs = file(debugKsPath).takeIf { it.exists() }
+                ?: file("app/persistent-debug.keystore").takeIf { it.exists() }
+            if (debugKs != null) {
+                signingConfig = signingConfigs.maybeCreate("debugKey").apply {
+                    storeFile = debugKs
+                    storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD") ?: "android"
+                    keyAlias = System.getenv("DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                    keyPassword = System.getenv("DEBUG_KEY_PASSWORD") ?: "android"
+                }
             }
         }
     }
