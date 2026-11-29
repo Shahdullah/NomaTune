@@ -578,11 +578,18 @@ class TogetherOnlineHost(
                                 if (message.sessionId == sessionId) {
                                     // The relay just corrected the roster. Anyone it no
                                     // longer lists is gone, and anyone it lists is here.
-                                    val liveIds = message.participants.filter { it.isConnected }.map { it.id }.toSet()
+                                    val live = message.participants.filter { it.isConnected }
+                                    val liveIds = live.map { it.id }.toSet()
                                     guests.keys.toList().forEach { id ->
                                         if (id !in liveIds) guests.remove(id)
                                     }
-                                    message.participants.forEach { participant ->
+                                    // Only the participants the relay says are connected may be
+                                    // added back. The roster also remembers people who left, so
+                                    // re-adding every listed row put the guest the relay had just
+                                    // marked disconnected straight back in the host's list - the
+                                    // host kept showing him while his own phone already said he
+                                    // was removed.
+                                    live.forEach { participant ->
                                         if (participant.id !in guests.keys && participant.id != hostId) {
                                             guests[participant.id] =
                                                 Guest(
@@ -600,6 +607,11 @@ class TogetherOnlineHost(
 
                             is ParticipantLeft -> {
                                 if (message.sessionId == sessionId) {
+                                    // Keep the name: the activity log names who left, and the
+                                    // guest is gone from the live list by the time it is drawn.
+                                    guests[message.participantId]?.name?.let { name ->
+                                        roster[message.participantId] = name
+                                    }
                                     guests.remove(message.participantId)
                                     rebuildParticipantsSnapshot()
                                     onEvent?.invoke(TogetherServerEvent.ParticipantLeft(message.participantId, message.reason))

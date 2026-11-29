@@ -4775,6 +4775,14 @@ class MusicService :
                 publishTogetherRoomStateNow()
             }
 
+            is com.shahdullah.nomatune.together.TogetherServerEvent.ParticipantLeft -> {
+                // Publish as soon as the leave is announced instead of waiting for the roster
+                // summary. The activity log is built by diffing published states, so with this
+                // publish missing a guest who left on his own produced no "left the room" line
+                // at all, and the host kept showing him as connected.
+                publishTogetherRoomStateNow()
+            }
+
             is com.shahdullah.nomatune.together.TogetherServerEvent.OwnParticipantId -> {
                 // The relay reuses the id this device had before, so remembering it stops the
                 // device from being listed twice under an old id.
