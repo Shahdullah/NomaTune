@@ -106,6 +106,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.asPaddingValues
 import android.widget.Toast
+import com.shahdullah.nomatune.ui.component.MediaMetadataListItem
+import com.shahdullah.nomatune.ui.component.LocalMenuState
+import com.shahdullah.nomatune.ui.component.LocalBottomSheetPageState
+import com.shahdullah.nomatune.constants.QueueEditLockKey
+import com.shahdullah.nomatune.constants.AutoLoadMoreKey
+import com.shahdullah.nomatune.LocalPlayerConnection
+import androidx.navigation.NavController
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
 
 /**
  * Current Song Header shown at the top of the queue
