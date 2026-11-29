@@ -7,6 +7,11 @@ on:
     paths:
       - app/build.gradle.kts
   workflow_dispatch:
+    inputs:
+      FORCE_RELEASE:
+        description: "Publish a release for this commit"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -172,6 +177,9 @@ jobs:
           path: release-apks/${{ steps.variant.outputs.apk_name }}
 
   release:
+    # Publishing is deliberate: an ordinary push to main compiles and stops here. Run the
+    # workflow by hand with FORCE_RELEASE to put a build in people's hands.
+    if: github.event_name == 'workflow_dispatch' && inputs.FORCE_RELEASE == true
     needs: build
     runs-on: ubuntu-latest
     permissions:

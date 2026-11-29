@@ -3203,6 +3203,26 @@ class MusicService :
         }
     }
 
+    /**
+     * Deletes a relay password left over from an earlier build.
+     *
+     * The password ships inside the app, so a saved value is always a leftover - and a
+     * leftover that is wrong makes every request fail. Old builds let one be typed in; this
+     * clears it without asking, so an upgrade can never leave a phone locked out.
+     */
+    private suspend fun clearStaleTogetherPassword(): Boolean =
+        runCatching {
+                val removed =
+                    dataStore.data.first().contains(
+                        com.shahdullah.nomatune.constants.TogetherBearerTokenOverrideKey,
+                    )
+                if (removed) {
+                    dataStore.edit { it.remove(TogetherBearerTokenOverrideKey) }
+                }
+                removed
+            }
+            .getOrDefault(false)
+
     private fun togetherOnlineErrorMessage(t: Throwable): String {
         if (t is com.shahdullah.nomatune.together.TogetherOnlineApiException) {
             val code = t.statusCode
@@ -3212,6 +3232,9 @@ class MusicService :
                 // generic "connection lost" that would send people hunting for a wifi fault.
                 code == 429 -> t.serverMessage?.takeIf { it.isNotBlank() }
                     ?: getString(R.string.together_too_many_rooms)
+
+                // The relay refused the key.
+                code == 401 || code == 403 -> getString(R.string.together_connection_lost)
 
                 code == 404 -> getString(R.string.together_session_not_found)
                 code != null && code in 500..599 -> getString(R.string.together_server_error)
@@ -3265,6 +3288,10 @@ class MusicService :
                 }
                 return@launch
             }
+
+            // A password saved by an older build can make the relay refuse this one. Drop it
+            // and try once more before showing an error, so an upgrade heals itself.
+            clearStaleTogetherPassword()
 
             val api = com.shahdullah.nomatune.together.TogetherOnlineApi(baseUrl = baseUrl, bearerToken = togetherToken)
             val hostName = displayName.trim().ifBlank { getString(R.string.app_name) }
@@ -3616,6 +3643,8 @@ class MusicService :
                 }
                 return@launch
             }
+
+            clearStaleTogetherPassword()
 
             val api = com.shahdullah.nomatune.together.TogetherOnlineApi(baseUrl = baseUrl, bearerToken = togetherToken)
             val resolved =

@@ -1698,22 +1698,6 @@ private fun HostSetup(
                     onClick = viewModel::openPortDialog,
                 )
             }
-            // Online parties need the relay password. A build can ship without it, so the
-            // row lets one be typed in without waiting for a new release.
-            AnimatedVisibility(
-                visible = host.onlineMode,
-                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
-                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(),
-            ) {
-                ValueRow(
-                    iconResId = R.drawable.link,
-                    title = stringResource(R.string.together_relay_password),
-                    value = stringResource(R.string.together_relay_password_value),
-                    monospace = false,
-                    shape = segmentShape(index = 1, count = 2),
-                    onClick = viewModel::openRelayPasswordDialog,
-                )
-            }
         }
 
         // Party size is NomaTune's own: the project this screen is ported from has no such
@@ -2878,17 +2862,6 @@ private fun MusicTogetherDialogs(
                 placeholder = { Text(text = stringResource(R.string.together_display_name_placeholder)) },
                 isInputValid = { it.trim().isNotBlank() },
                 onDone = viewModel::submitDisplayName,
-                onDismiss = viewModel::dismissDialog,
-            )
-        }
-
-        is MusicTogetherDialogUiState.RelayPassword -> {
-            TextFieldDialog(
-                title = { Text(text = stringResource(R.string.together_relay_password)) },
-                initialTextFieldValue = TextFieldValue(dialog.initialValue),
-                placeholder = { Text(text = stringResource(R.string.together_relay_password_hint)) },
-                isInputValid = { true },
-                onDone = viewModel::submitRelayPassword,
                 onDismiss = viewModel::dismissDialog,
             )
         }
