@@ -207,6 +207,7 @@ internal fun QueueHeader(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = onBackground,
+                modifier = Modifier.padding(bottom = 2.dp),
             )
             Text(
                 stringResource(R.string.queue_autoplaying_similar),

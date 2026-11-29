@@ -111,6 +111,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.ModalBottomSheetProperties
 
 /**
  * The queue, laid out and behaving the way the reference player does it.
@@ -134,19 +138,30 @@ fun QueueSheetScreen(
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val background = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface
+
+    DisposableEffect(Unit) {
+        onDispose { scope.launch { sheetState.hide() } }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
+        sheetMaxWidth = BottomSheetDefaults.SheetMaxWidth,
         containerColor = background,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        dragHandle = null,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         modifier = modifier.fillMaxSize(),
     ) {
+        BackHandler(enabled = sheetState.isVisible) {
+            scope.launch { sheetState.hide() }.invokeOnCompletion {
+                if (!sheetState.isVisible) onDismiss()
+            }
+        }
         QueueSheetBody(
             navController = navController,
             playerBottomSheetState = playerBottomSheetState,
