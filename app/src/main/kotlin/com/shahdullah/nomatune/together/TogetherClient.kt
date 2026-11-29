@@ -427,17 +427,32 @@ class TogetherClient(
      * by reconnecting - which is what made the host show "left" and "joined" in the same
      * breath. Stopping for good (a kick, a ban, a closed party) sends nothing on purpose.
      */
-    fun sendLeave(sessionId: String?) {
+    suspend fun sendLeave(sessionId: String?) {
         val id = sessionId?.takeIf { it.isNotBlank() } ?: activeSessionId ?: return
         val connection = session ?: return
+        val pid = selfParticipantId ?: return
+        // Sent here rather than launched: the caller closes the socket on the next line, and
+        // a frame handed to a coroutine that has not run yet never reaches the relay.
         runCatching {
             connection.send(
                 TogetherJson.json.encodeToString(
                     TogetherMessage.serializer(),
-                    ClientLeave(sessionId = id),
+                    ClientLeave(sessionId = id, participantId = pid),
                 ),
             )
         }
+    }
+
+    /**
+     * Says goodbye, and only if this socket is a listener.
+     *
+     * A phone that started the party or was handed it is hosting: the relay drops it from the
+     * list when its host socket goes, and a party that begins as a party of one is not an
+     * event anyone needs in the log.
+     */
+    suspend fun sendLeaveIfGuest(sessionId: String? = null) {
+        if (_state.value !is TogetherClientState.ConnectedRemote) return
+        sendLeave(sessionId)
     }
 
     suspend fun disconnect() {
