@@ -580,8 +580,15 @@ class TogetherOnlineHost(
                                     // longer lists is gone, and anyone it lists is here.
                                     val live = message.participants.filter { it.isConnected }
                                     val liveIds = live.map { it.id }.toSet()
-                                    guests.keys.toList().forEach { id ->
-                                        if (id !in liveIds) guests.remove(id)
+                                    // A roster that names nobody is not a party of one: the host
+                                    // itself is always connected, so a summary with no live rows
+                                    // came from a relay state older than the socket (a guest who
+                                    // had just rejoined). Dropping the list on it emptied the
+                                    // party and showed "0 connected" beside a connected guest.
+                                    if (live.isNotEmpty()) {
+                                        guests.keys.toList().forEach { id ->
+                                            if (id !in liveIds) guests.remove(id)
+                                        }
                                     }
                                     // Only the participants the relay says are connected may be
                                     // added back. The roster also remembers people who left, so
