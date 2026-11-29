@@ -344,6 +344,14 @@ fun NavGraphBuilder.navigationBuilder(
     ) {
         SpotifyPlaylistScreen(navController, scrollBehavior)
     }
+    // The Liked Songs button in the Spotify library used to navigate to "spotify_liked_songs",
+    // which was never registered - tapping it crashed the app. It is the same page as a
+    // playlist, reading the account's saved tracks instead.
+    composable(
+        route = "spotify_liked_songs",
+    ) {
+        SpotifyPlaylistScreen(navController, scrollBehavior)
+    }
     composable(
         route = "auto_playlist/{playlist}",
         arguments =

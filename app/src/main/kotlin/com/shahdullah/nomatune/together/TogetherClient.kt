@@ -14,6 +14,7 @@ package com.shahdullah.nomatune.together
 
 import androidx.compose.runtime.Immutable
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
@@ -109,21 +110,44 @@ class TogetherClient(
     clientId: String = UUID.randomUUID().toString(),
     private val bearerToken: String? = null,
 ) {
-    private val client =
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    connectTimeout(15, TimeUnit.SECONDS)
-                    readTimeout(30, TimeUnit.SECONDS)
-                    writeTimeout(15, TimeUnit.SECONDS)
-                    pingInterval(25, TimeUnit.SECONDS)
-                    retryOnConnectionFailure(true)
+    /**
+     * Two engines, because the two kinds of party fail differently.
+     *
+     * OkHttp refuses plain ws:// to some private addresses and, worse, answers a refused
+     * cleartext upgrade by retrying over TLS - which surfaces as "Unable to parse TLS
+     * packet header" when the other end is a plain server. The CIO engine has no TLS
+     * upgrade path for ws://, so a LAN party either connects or fails honestly.
+     */
+    private fun buildClient(useCio: Boolean): HttpClient =
+        if (useCio) {
+            HttpClient(CIO) {
+                engine {
+                    requestTimeout = 30_000
+                    endpoint { connectTimeout = 15_000 }
+                }
+                install(WebSockets) {
+                    pingIntervalMillis = 25_000
                 }
             }
-            install(WebSockets) {
-                pingIntervalMillis = 25_000
+        } else {
+            HttpClient(OkHttp) {
+                engine {
+                    config {
+                        connectTimeout(15, TimeUnit.SECONDS)
+                        readTimeout(30, TimeUnit.SECONDS)
+                        writeTimeout(15, TimeUnit.SECONDS)
+                        pingInterval(25, TimeUnit.SECONDS)
+                        retryOnConnectionFailure(true)
+                    }
+                }
+                install(WebSockets) {
+                    pingIntervalMillis = 25_000
+                }
             }
         }
+
+    private val client = buildClient(useCio = false)
+    private val lanClient = buildClient(useCio = true)
 
     private val scope = CoroutineScope(externalScope.coroutineContext + SupervisorJob())
 
@@ -162,7 +186,7 @@ class TogetherClient(
             var lastError: Throwable? = null
             for (candidate in urls) {
                 try {
-                    client.webSocket(
+                    clientFor(candidate).webSocket(
                         urlString = candidate,
                         request = {
                             if (token != null) header("Authorization", "Bearer $token")
@@ -215,7 +239,7 @@ class TogetherClient(
             for (pass in 0..1) {
                 for (candidate in urls) {
                     try {
-                        client.webSocket(
+                        clientFor(candidate).webSocket(
                             urlString = candidate,
                             request = {
                                 if (token != null) header("Authorization", "Bearer $token")
@@ -270,14 +294,44 @@ class TogetherClient(
         _events.tryEmit(TogetherClientEvent.Error(message, t))
     }
 
+    /**
+     * The other scheme to try when an upgrade fails.
+     *
+     * A plain ws:// URL pointing at a private address gets no alternative: that server is
+     * plain http, so wss:// can only produce a TLS error. Trying it is what turned a blocked
+     * LAN connection into the meaningless message "Unable to parse TLS packet header".
+     */
     private fun alternateWebSocketSchemeOrNull(url: String): String? {
         val trimmed = url.trim()
         return when {
-            trimmed.startsWith("ws://") -> "wss://${trimmed.removePrefix("ws://")}"
+            trimmed.startsWith("ws://") -> null
             trimmed.startsWith("wss://") -> "ws://${trimmed.removePrefix("wss://")}"
             else -> null
         }
     }
+
+    private fun webSocketHost(url: String): String =
+        url.substringAfter("://").substringBefore('/').substringBefore(':').trim()
+
+    /** True for the addresses a phone can host a wifi party on. */
+    private fun isPrivateHost(host: String): Boolean {
+        if (host.isBlank()) return false
+        if (host == "localhost") return true
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        return when {
+            octets[0] == 10 -> true
+            octets[0] == 127 -> true
+            octets[0] == 192 && octets[1] == 168 -> true
+            octets[0] == 172 && octets[1] in 16..31 -> true
+            else -> false
+        }
+    }
+
+    /** A LAN party is plain ws:// to a private address, so it uses the plain engine. */
+    private fun clientFor(url: String): HttpClient =
+        if (url.trim().startsWith("ws://") && isPrivateHost(webSocketHost(url))) lanClient else client
 
     /** True for drops that are normal on a phone (sleep, network switch, idle timeout). */
     /** True when the socket ended because this app closed it, not because it broke. */
@@ -303,6 +357,13 @@ class TogetherClient(
             .any { text.contains(it) }
     }
 
+    /**
+     * Turns a socket failure into something a listener can act on.
+     *
+     * The raw text ("Unable to parse TLS packet header", "ECONNABORTED") is a symptom of the
+     * phone being unable to open a plain connection on the local network, so it is reported
+     * as that rather than echoed.
+     */
     private fun connectionFailureMessage(t: Throwable?): String {
         val root = generateSequence(t) { it.cause }.lastOrNull()
         val raw = root?.message?.trim().orEmpty()
@@ -331,9 +392,18 @@ class TogetherClient(
         // A machine-level abort with no useful text is what a cleartext block, a firewall,
         // or a wrong address looks like from here. Say what to try instead of echoing
         // "ECONNABORTED" and leaving the user to guess.
+        // A TLS complaint about a LAN party means the phone tried to secure a plain local
+        // connection - nothing the listener did, and nothing they can fix by retrying.
+        if (raw.contains("TLS", ignoreCase = true)) {
+            return "Connection failed: the phone could not open a plain connection to the host. " +
+                "Allow NomaTune local network access, check both phones are on the same wifi, or use an Online party."
+        }
         val detail =
             reason ?: raw.takeIf {
-                it.isNotBlank() && !it.contains("ECONNABORTED", true) && !it.contains("isConnected failed", true)
+                it.isNotBlank() &&
+                    !it.contains("ECONNABORTED", true) &&
+                    !it.contains("isConnected failed", true) &&
+                    !it.contains("TLS", true)
             }
         return if (detail == null) {
             "Connection failed: the phone could not open a socket to the host. Allow NomaTune " +

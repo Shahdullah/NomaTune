@@ -212,10 +212,15 @@ class TogetherOnlineHost(
             raw.contains("was cancelled", ignoreCase = true)
     }
 
+    /**
+     * The other scheme to try when an upgrade fails.
+     *
+     * A plain ws:// server is plain http, so upgrading it to wss:// can only fail - and it
+     * failed with a TLS complaint that read like a broken app. Plain stays plain.
+     */
     private fun alternateWebSocketSchemeOrNull(url: String): String? {
         val trimmed = url.trim()
         return when {
-            trimmed.startsWith("ws://") -> "wss://${trimmed.removePrefix("ws://")}"
             trimmed.startsWith("wss://") -> "ws://${trimmed.removePrefix("wss://")}"
             else -> null
         }

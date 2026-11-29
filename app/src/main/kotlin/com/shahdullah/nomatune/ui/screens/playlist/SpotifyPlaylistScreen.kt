@@ -137,6 +137,7 @@ fun SpotifyPlaylistScreen(
     val mediaMetadata by playerConnection?.mediaMetadata?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<MediaMetadata?>(null) }
     val playlist = state.playlist
+    val isLikedSongs = state.isLikedSongs
     val tracks = state.tracks
     val lazyListState = rememberLazyListState()
     val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
@@ -167,8 +168,13 @@ fun SpotifyPlaylistScreen(
     val fallbackColor = MaterialTheme.colorScheme.surface.toArgb()
     val surfaceColor = MaterialTheme.colorScheme.surface
 
-    val thumbnailUrl = remember(playlist) {
+    // Liked Songs has no playlist of its own, so it borrows the artwork of the tracks it
+    // holds. Without this its header would be a blank square.
+    val thumbnailUrl = remember(playlist, tracks) {
         playlist?.let { SpotifyMapper.getPlaylistThumbnail(it)?.resize(544, 544) }
+            ?: tracks.firstOrNull()?.let { track ->
+                SpotifyMapper.getTrackThumbnail(track)?.resize(544, 544)
+            }
     }
 
     LaunchedEffect(thumbnailUrl) {
@@ -386,6 +392,18 @@ fun SpotifyPlaylistScreen(
             contentPadding = LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues(),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (!isSearching && isLikedSongs) {
+                item(key = "header") {
+                    Text(
+                        text = stringResource(R.string.liked_songs),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = systemBarsTopPadding + AppBarHeight, start = 16.dp, end = 16.dp),
+                    )
+                }
+            }
+
             if (!isSearching) {
                 playlist?.let { currentPlaylist ->
                     item(key = "header") {
@@ -710,7 +728,9 @@ fun SpotifyPlaylistScreen(
                     )
                 } else if (showTopBarTitle) {
                     Text(
-                        text = playlist?.name ?: stringResource(R.string.spotify_playlists),
+                        text = playlist?.name
+                            ?: if (isLikedSongs) stringResource(R.string.liked_songs)
+                            else stringResource(R.string.spotify_playlists),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

@@ -73,7 +73,18 @@ fun LibrarySpotifyPlaylistsScreen(
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val syncFailedMessage = stringResource(R.string.library_spotify_sync_failed)
-    val openLikedSongs = remember(navController) { { navController.navigate("spotify_liked_songs") } }
+    // Tapping this used to throw because the destination did not exist. It exists now, and
+    // the launch is wrapped so a missing route can never take the whole app down again.
+    val openLikedSongs =
+        remember(navController) {
+            {
+                runCatching {
+                    navController.navigate("spotify_liked_songs") {
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
     val playerAwareBottomPadding =
         LocalPlayerAwareWindowInsets.current
             .only(WindowInsetsSides.Bottom)

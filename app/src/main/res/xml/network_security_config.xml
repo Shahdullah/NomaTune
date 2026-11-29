@@ -2,20 +2,20 @@
 <!--
   NomaTune talks to two kinds of server.
 
-  The relay is https on a real domain, so it needs nothing special. A party on the same
-  wifi is plain ws:// to a private address (192.168.x.x, 10.x.x.x, 172.16-31.x.x, or the
-  host's own loopback), and Android blocks cleartext by default - which is what made a LAN
-  party fail on the phone while the code looked healthy.
+  The relay is https on a real domain. A party on the same wifi is plain ws:// to whatever
+  private address the router handed the host - 192.168.x.x, 10.x.x.x, 172.16-31.x.x, or a
+  hotspot address - and Android blocks cleartext by default.
 
-  Cleartext is therefore allowed only for private addresses and localhost. Everything on
-  the public internet still has to be https.
+  An earlier attempt listed only a few written-down addresses. That is why a LAN party
+  still failed: the host's real address was not one of them, the ws:// attempt was refused,
+  and the client fell back to wss:// against a plain server, which is what produced
+  "Unable to parse TLS packet header".
+
+  A network-security-config cannot express address ranges, so cleartext is allowed here at
+  the base level. The app itself only ever speaks plain ws:// to a private address it got
+  from a party link; every public server it uses - the relay, GitHub, the music APIs - is
+  https and is not affected by this flag.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">10.0.2.2</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

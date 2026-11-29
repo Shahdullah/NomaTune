@@ -5045,16 +5045,52 @@ class MusicService :
         )
     }
 
-    private fun getLocalIpv4Address(): String? {
-        return runCatching {
+    /**
+     * The address a guest on the same wifi should use to reach this phone.
+     *
+     * This used to take the first non-loopback IPv4 on the device, which on a phone with
+     * mobile data on - or a VPN, or a hotspot - is often the carrier's address. That address
+     * cannot be reached from another phone on the wifi, so the guest was handed a link that
+     * could never work. Wifi-like interfaces are preferred, then private ranges, and mobile
+     * data interfaces are used only when there is nothing else.
+     */
+    private fun getLocalIpv4Address(): String? =
+        runCatching {
             java.net.NetworkInterface.getNetworkInterfaces().toList()
                 .asSequence()
                 .filter { it.isUp && !it.isLoopback }
-                .flatMap { it.inetAddresses.toList().asSequence() }
-                .filterIsInstance<java.net.Inet4Address>()
-                .map { it.hostAddress }
-                .firstOrNull { it.isNotBlank() && it != "127.0.0.1" }
+                .flatMap { nic ->
+                    nic.inetAddresses.toList().asSequence()
+                        .filterIsInstance<java.net.Inet4Address>()
+                        .mapNotNull { address -> address.hostAddress?.let { nic.name to it } }
+                }
+                .filter { (_, address) -> address.isNotBlank() && address != "127.0.0.1" }
+                .maxByOrNull { (name, address) -> interfaceScore(name, address) }
+                ?.second
         }.getOrNull()
+
+    /** Higher wins. Wifi and hotspot interfaces beat mobile data for a same-wifi party. */
+    private fun interfaceScore(name: String, address: String): Int {
+        val lower = name.lowercase()
+        var score = 0
+        score +=
+            when {
+                lower.startsWith("wlan") -> 60
+                lower.startsWith("ap") || lower.contains("softap") -> 50
+                lower.startsWith("p2p") || lower.contains("wifi") -> 45
+                lower.startsWith("eth") -> 40
+                lower.startsWith("rmnet") || lower.contains("ccmni") || lower.contains("cellular") -> -40
+                lower.startsWith("tun") || lower.startsWith("ppp") -> -30
+                else -> 0
+            }
+        score +=
+            when {
+                address.startsWith("192.168.") -> 20
+                address.startsWith("10.") -> 10
+                address.startsWith("172.") -> 5
+                else -> 0
+            }
+        return score
     }
 
     private fun toggleLibrary() {
