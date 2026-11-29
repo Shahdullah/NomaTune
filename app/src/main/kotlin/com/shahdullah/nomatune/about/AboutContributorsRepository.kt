@@ -173,8 +173,10 @@ class AboutContributorsRepository
                     val isBot =
                         type.equals("Bot", ignoreCase = true) ||
                             login.lowercase().endsWith("[bot]")
+                    val isExcluded =
+                        login.lowercase() in ExcludedContributorLogins
 
-                    if (!isBot && login.isNotBlank() && avatarUrl.isNotBlank()) {
+                    if (!isBot && !isExcluded && login.isNotBlank() && avatarUrl.isNotBlank()) {
                         contributors.add(
                             AboutContributor(
                                 login = login,
@@ -201,5 +203,6 @@ class AboutContributorsRepository
             const val ContributorsLimit = 20
             const val GitHubOwner = "Shahdullah"
             const val GitHubRepo = "NomaTune"
+            val ExcludedContributorLogins = setOf("noreply", "allanturner1234", "replit-agent")
         }
     }
