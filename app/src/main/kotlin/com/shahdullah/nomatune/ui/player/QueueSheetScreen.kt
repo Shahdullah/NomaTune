@@ -106,6 +106,11 @@ import androidx.navigation.NavController
 import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.shahdullah.nomatune.extensions.toggleRepeatMode
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * The queue, laid out and behaving the way the reference player does it.
@@ -217,10 +222,8 @@ private fun QueueSheetBody(
             total
         }
 
-    var selectionCount by androidx.compose.runtime.saveable.rememberSaveable {
-        androidx.compose.runtime.mutableIntStateOf(0)
-    }
-    val selectedIds = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var selectionCount by rememberSaveable { mutableIntStateOf(0) }
+    val selectedIds = remember { mutableStateListOf<String>() }
 
     BackHandler(enabled = selectionCount > 0) {
         selectedIds.clear()
@@ -245,7 +248,7 @@ private fun QueueSheetBody(
                 }
             }
         }
-        LaunchedEffect(visible = true) {
+        LaunchedEffect(Unit) {
             if (currentIndex >= 0) {
                 listState.scrollToItem(currentIndex + if (scrollingHeader) 1 else 0)
             }

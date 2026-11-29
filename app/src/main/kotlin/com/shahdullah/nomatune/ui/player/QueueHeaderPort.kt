@@ -262,7 +262,7 @@ internal fun QueuePlaybackControlsRow(
             onCheckedChange = { onInfiniteQueueClick() },
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
             colors =
-                ToggleButtonDefaults.colors(
+                ToggleButtonDefaults.toggleButtonColors(
                     checkedContainerColor = MaterialTheme.colorScheme.primary,
                     checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),

@@ -1198,4 +1198,12 @@
     <string name="together_transfer_needs_online">Transfer host only works in an Online party.</string>
     <!-- Together: relay password, typed on the phone when a build ships without it. -->
     <string name="together_lan_unavailable">The local network refused the party socket. Allow NomaTune near-by device / local network access, or use an Online party.</string>
+    <string name="queue_select_all">Select all</string>
+    <string name="queue_deselect_all">Deselect all</string>
+    <string name="queue_select_song">Select song</string>
+    <string name="queue_reorder">Reorder</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_lock">Lock queue edits</string>
+    <string name="queue_unlock">Unlock queue edits</string>
 </resources>
