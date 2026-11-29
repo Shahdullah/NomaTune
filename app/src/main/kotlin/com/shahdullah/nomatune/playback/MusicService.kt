@@ -4743,6 +4743,15 @@ class MusicService :
                 publishTogetherRoomStateNow()
             }
 
+            is com.shahdullah.nomatune.together.TogetherServerEvent.ParticipantLeft -> {
+                // The relay answered with the roster instead of a new room state when someone
+                // left, so this device has to drop the name and republish itself. Without
+                // this, the host's phone kept the old roster and the party still read
+                // "2 connected" with nobody else in it.
+                togetherRoster.remove(event.participantId)
+                publishTogetherRoomStateNow()
+            }
+
             is com.shahdullah.nomatune.together.TogetherServerEvent.OwnParticipantId -> {
                 // The relay reuses the id this device had before, so remembering it stops the
                 // device from being listed twice under an old id.

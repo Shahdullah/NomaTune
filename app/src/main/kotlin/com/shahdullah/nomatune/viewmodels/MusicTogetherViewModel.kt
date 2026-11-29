@@ -729,7 +729,9 @@ class MusicTogetherViewModel
                     // Phones actually in the party, counted the same way the list is built.
                     // Counting the raw rows showed "3 connected" in a party of two, because
                     // a phone that changed hands during a transfer is carried twice.
-                    connectedCount = partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty()).size,
+                    connectedCount =
+                        partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty())
+                            .count { it.isConnected && !it.isPending },
                     active = active,
                     error = state is TogetherSessionState.Error,
                     waitingApproval = isWaitingApproval,
@@ -792,6 +794,9 @@ class MusicTogetherViewModel
             val participantModels =
                 MusicTogetherParticipantUiModels(
                     partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty())
+                        // The roster remembers names so the log can credit an actor who has
+                        // gone. Only devices actually in the party belong in this list.
+                        .filter { it.isConnected || it.isPending }
                         .map { participant ->
                             MusicTogetherParticipantUiModel(
                                 id = participant.id,
@@ -945,7 +950,10 @@ class MusicTogetherViewModel
                             previousRoomState.queueHash == currentRoomState.queueHash &&
                             previousRoomState.repeatMode == currentRoomState.repeatMode &&
                             previousRoomState.shuffleEnabled == currentRoomState.shuffleEnabled &&
-                            previousRoomState.participants.map { it.id } == currentRoomState.participants.map { it.id } &&
+                            // Compare ids only. The old comparison included each row's
+                            // "connected" flag and name, so a friend leaving (same id, flag
+                            // flipped) looked like no change at all and nothing was logged.
+                            previousRoomState.participants.map { it.id }.toSet() == currentRoomState.participants.map { it.id }.toSet() &&
                             previousRoomState.lastActorId == currentRoomState.lastActorId
                     val actorAppeared =
                         previousRoomState != null &&
@@ -970,7 +978,11 @@ class MusicTogetherViewModel
             val previousParticipants = previous.participants.associateBy { it.id }
             val currentParticipants = current.participants.associateBy { it.id }
             current.participants.forEach { participant ->
-                if (previousParticipants[participant.id] == null && !participant.isHost) {
+                val before = previousParticipants[participant.id]
+                // In the party now and not before: a real arrival. A phone that was already
+                // listed but marked gone is someone coming back, which is also an arrival.
+                val arrived = before == null || (!before.isConnected && participant.isConnected)
+                if (arrived && !participant.isHost && !participant.isPending) {
                     addLog(
                         iconResId = R.drawable.person,
                         messageResId =
@@ -984,7 +996,12 @@ class MusicTogetherViewModel
                 }
             }
             previous.participants.forEach { participant ->
-                if (currentParticipants[participant.id] == null && !participant.isHost) {
+                val now = currentParticipants[participant.id]
+                // Gone, or still remembered but no longer connected. The room keeps names so
+                // actors can be credited, so "missing row" alone was never a departure and a
+                // friend who left produced no line in the log.
+                val departed = now == null || (participant.isConnected && !now.isConnected)
+                if (departed && !participant.isHost && !participant.isPending && participant.isConnected) {
                     addLog(
                         iconResId = R.drawable.leave,
                         messageResId = R.string.together_participant_left_notification,
