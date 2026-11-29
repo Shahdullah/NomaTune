@@ -115,6 +115,8 @@ import com.shahdullah.nomatune.LocalPlayerConnection
 import androidx.navigation.NavController
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
+import com.shahdullah.nomatune.extensions.metadata
+import com.shahdullah.nomatune.extensions.toggleRepeatMode
 
 /**
  * Current Song Header shown at the top of the queue
