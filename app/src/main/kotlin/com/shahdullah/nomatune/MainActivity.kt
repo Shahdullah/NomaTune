@@ -1026,8 +1026,11 @@ class MainActivity : ComponentActivity() {
                         )
                     val bottomNavigationBarHeight by bottomNavigationBarHeightState
 
-                    // Shared with BottomSheetPlayer: this screen draws the queue above the player.
-                    val queueOpenState = remember { mutableStateOf(false) }
+                    // The player asks this screen to open the queue, and this screen owns it, so
+                    // it cannot end up painted underneath the player sheet.
+                    val playerExpanded = remember { mutableStateOf(false) }
+                    val showPlayerQueue = remember { mutableStateOf(false) }
+                    val queueExpanded = playerExpanded.value || showPlayerQueue.value
 
                     val playerBottomSheetState =
                         rememberBottomSheetState(
@@ -1928,13 +1931,14 @@ class MainActivity : ComponentActivity() {
                                             pureBlack = pureBlack,
                                             navigationProximityProvider = navigationProximityProvider,
                                             navigationBarMode = navigationBarMode,
-                                            queueOpenState = queueOpenState,
+                                            onExpandedStateChanged = { playerExpanded = it },
+                                            onQueueRequested = { showPlayerQueue = it },
                                         )
 
                                         // The queue is drawn here, above the player sheet, not inside it.
                                         QueueSheetScreen(
-                                            visible = queueOpenState.value,
-                                            onDismiss = { queueOpenState.value = false },
+                                            visible = queueExpanded,
+                                            onDismiss = { showPlayerQueue = false },
                                             navController = navController,
                                             playerBottomSheetState = playerBottomSheetState,
                                             pureBlack = pureBlack,

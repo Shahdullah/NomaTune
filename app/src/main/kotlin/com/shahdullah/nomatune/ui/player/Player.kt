@@ -337,7 +337,10 @@ fun BottomSheetPlayer(
     navController: NavController,
     modifier: Modifier = Modifier,
     pureBlack: Boolean,
-    queueOpenState: MutableState<Boolean> = remember { mutableStateOf(false) },
+    /** True while the full player sheet is open. Read by the queue overlay to size itself. */
+    onExpandedStateChanged: ((Boolean) -> Unit)? = null,
+    /** Lets the player ask the host screen to show the queue above itself. */
+    onQueueRequested: ((Boolean) -> Unit)? = null,
     // Ported from ArchiveTune: lets the mini-player morph its geometry toward the dock.
     navigationProximityProvider: () -> Float = { 0f },
     navigationBarMode: NavigationBarMode = NavigationBarMode.CONNECTED,
@@ -824,16 +827,14 @@ fun BottomSheetPlayer(
     // expansion depended on animating two offsets at once; when that failed the queue button
     // did nothing at all, which is exactly what people reported.
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(showQueueSheet) { queueOpenState.value = showQueueSheet }
-    LaunchedEffect(queueOpenState.value) {
-        if (!queueOpenState.value) showQueueSheet = false
-    }
+    LaunchedEffect(state.isExpandedOrExpanding) { onExpandedStateChanged?.invoke(state.isExpandedOrExpanding) }
     val openQueue: () -> Unit = {
         isLyricsScreenVisible = false
         // Open the queue as an overlay over whatever the player is doing.
         // Nothing here waits on the player sheet animation, so a tap always lands.
         showQueueSheet = true
     }
+    LaunchedEffect(showQueueSheet) { onQueueRequested?.invoke(showQueueSheet) }
 
     BackHandler(
         enabled =
