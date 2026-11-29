@@ -2845,6 +2845,7 @@ fun V9PlayerContent(
     onCollapseClick: () -> Unit,
     onQueueClick: () -> Unit,
     onLyricsClick: () -> Unit,
+    onSleepTimerClick: () -> Unit,
     onSliderValueChange: (Long) -> Unit,
     onSliderValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3197,6 +3198,16 @@ private fun V9LandscapeContent(
                     onPreviousClick = onPreviousClick,
                     onPlayPauseClick = onPlayPauseClick,
                     onNextClick = onNextClick,
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                V9ActionRow(
+                    containerColor = textButtonColor.copy(alpha = 0.16f),
+                    iconColor = textBackgroundColor,
+                    onQueueClick = onQueueClick,
+                    onSleepTimerClick = onSleepTimerClick,
+                    onLyricsClick = onLyricsClick,
                 )
             }
         }
