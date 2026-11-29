@@ -166,11 +166,11 @@ android {
             // fighting it: the main app keeps its login and this one installs next to it. Debug
             // builds carry the project's own key, which can never overwrite the release app.
             applicationIdSuffix = ".debug"
-            isDebuggable = true
-            // Debug builds keep release code generation. A debuggable build runs the WebView in
-            // a debuggable process, which is exactly the kind of client Google's sign-in page
-            // refuses to proceed with - the page loads and stays blank. R8 explains itself
-            // here: this build is for testing the app, not for stepping through it.
+            // This build is the one installed on real phones, so it must behave exactly like a
+            // release app. A debuggable process is what made Google's sign-in page load and
+            // stay blank; v1.4.8 signed in fine because it was not debuggable. Nothing about
+            // the login code changed since, only this flag.
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
