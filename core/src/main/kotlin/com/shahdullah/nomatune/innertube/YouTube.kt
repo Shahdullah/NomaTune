@@ -1468,7 +1468,8 @@ object YouTube {
                 .mapIndexedNotNull { index, chip ->
                     val renderer = chip.chipCloudChipRenderer
                     val label =
-                        (renderer.text?.runs?.joinToString("") { run -> run.text } ?: renderer.text?.simpleText)
+                        renderer.text?.runs
+                            ?.joinToString("") { run -> run.text }
                             ?.takeIf { it.isNotBlank() }
                             ?: return@mapIndexedNotNull null
                     val command =
