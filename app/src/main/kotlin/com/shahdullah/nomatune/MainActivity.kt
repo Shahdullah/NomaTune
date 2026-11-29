@@ -267,6 +267,7 @@ import com.shahdullah.nomatune.ui.component.rememberBottomSheetState
 import com.shahdullah.nomatune.ui.component.shimmer.ShimmerTheme
 import com.shahdullah.nomatune.ui.menu.YouTubeSongMenu
 import com.shahdullah.nomatune.ui.player.BottomSheetPlayer
+import com.shahdullah.nomatune.ui.player.QueueSheetScreen
 import com.shahdullah.nomatune.ui.screens.LOGIN_URL_ARGUMENT
 import com.shahdullah.nomatune.ui.screens.Screens
 import com.shahdullah.nomatune.ui.screens.buildLoginRoute
@@ -1024,6 +1025,9 @@ class MainActivity : ComponentActivity() {
                             label = "",
                         )
                     val bottomNavigationBarHeight by bottomNavigationBarHeightState
+
+                    // Shared with BottomSheetPlayer: this screen draws the queue above the player.
+                    val queueOpenState = remember { mutableStateOf(false) }
 
                     val playerBottomSheetState =
                         rememberBottomSheetState(
@@ -1924,6 +1928,16 @@ class MainActivity : ComponentActivity() {
                                             pureBlack = pureBlack,
                                             navigationProximityProvider = navigationProximityProvider,
                                             navigationBarMode = navigationBarMode,
+                                            queueOpenState = queueOpenState,
+                                        )
+
+                                        // The queue is drawn here, above the player sheet, not inside it.
+                                        QueueSheetScreen(
+                                            visible = queueOpenState.value,
+                                            onDismiss = { queueOpenState.value = false },
+                                            navController = navController,
+                                            playerBottomSheetState = playerBottomSheetState,
+                                            pureBlack = pureBlack,
                                         )
 
                                         if(useRail) return@Box

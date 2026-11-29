@@ -89,6 +89,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -336,6 +337,7 @@ fun BottomSheetPlayer(
     navController: NavController,
     modifier: Modifier = Modifier,
     pureBlack: Boolean,
+    queueOpenState: MutableState<Boolean> = remember { mutableStateOf(false) },
     // Ported from ArchiveTune: lets the mini-player morph its geometry toward the dock.
     navigationProximityProvider: () -> Float = { 0f },
     navigationBarMode: NavigationBarMode = NavigationBarMode.CONNECTED,
@@ -822,6 +824,10 @@ fun BottomSheetPlayer(
     // expansion depended on animating two offsets at once; when that failed the queue button
     // did nothing at all, which is exactly what people reported.
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showQueueSheet) { queueOpenState.value = showQueueSheet }
+    LaunchedEffect(queueOpenState.value) {
+        if (!queueOpenState.value) showQueueSheet = false
+    }
     val openQueue: () -> Unit = {
         isLyricsScreenVisible = false
         // Open the queue as an overlay over whatever the player is doing.
@@ -1741,14 +1747,6 @@ fun BottomSheetPlayer(
             }
         }
 
-        QueueSheetScreen(
-            visible = showQueueSheet,
-            onDismiss = { showQueueSheet = false },
-            navController = navController,
-            playerBottomSheetState = state,
-            pureBlack = pureBlack,
-        )
-
         val queueOnBackgroundColor = if (useBlackBackground) Color.White else MaterialTheme.colorScheme.onSurface
         val queueSurfaceColor = if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surface
 
@@ -1825,6 +1823,7 @@ fun BottomSheetPlayer(
                 )
             }
         }
+
     }
 }
 
