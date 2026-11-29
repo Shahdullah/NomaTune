@@ -167,6 +167,16 @@ android {
             // builds carry the project's own key, which can never overwrite the release app.
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            // Debug builds keep release code generation. A debuggable build runs the WebView in
+            // a debuggable process, which is exactly the kind of client Google's sign-in page
+            // refuses to proceed with - the page loads and stays blank. R8 explains itself
+            // here: this build is for testing the app, not for stepping through it.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Signed with the committed debug key, never the release key. The release key is
             // for releases; signing a debuggable build with it was wrong. The key lives in the
             // repo so every debug APK has the same signature and installs over the last one.
