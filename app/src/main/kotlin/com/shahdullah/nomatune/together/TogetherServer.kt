@@ -64,6 +64,9 @@ sealed interface TogetherServerEvent {
         val reason: String?,
     ) : TogetherServerEvent
 
+    /** The relay corrected the roster; the party size should follow it. */
+    data object RosterUpdated : TogetherServerEvent
+
     data class ControlRequested(
         val request: ControlRequest,
     ) : TogetherServerEvent

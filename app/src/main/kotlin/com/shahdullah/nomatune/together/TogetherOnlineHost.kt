@@ -574,6 +574,30 @@ class TogetherOnlineHost(
                                 }
                             }
 
+                            is RoomSummaryMessage -> {
+                                if (message.sessionId == sessionId) {
+                                    // The relay just corrected the roster. Anyone it no
+                                    // longer lists is gone, and anyone it lists is here.
+                                    val liveIds = message.participants.filter { it.isConnected }.map { it.id }.toSet()
+                                    guests.keys.toList().forEach { id ->
+                                        if (id !in liveIds) guests.remove(id)
+                                    }
+                                    message.participants.forEach { participant ->
+                                        if (participant.id !in guests.keys && participant.id != hostId) {
+                                            guests[participant.id] =
+                                                Guest(
+                                                    participantId = participant.id,
+                                                    clientId = "",
+                                                    name = participant.name,
+                                                    pending = participant.isPending,
+                                                )
+                                        }
+                                    }
+                                    rebuildParticipantsSnapshot()
+                                    onEvent?.invoke(TogetherServerEvent.RosterUpdated)
+                                }
+                            }
+
                             is ParticipantLeft -> {
                                 if (message.sessionId == sessionId) {
                                     guests.remove(message.participantId)

@@ -598,6 +598,19 @@ class MusicTogetherViewModel
          * through here, so they cannot disagree - which is how a party of two came to read
          * "3 connected" while the list showed two rows.
          */
+        /**
+         * The phones actually in the party.
+         *
+         * The roster keeps a name after someone leaves so the activity log can still say who
+         * did what, so those rows carry isConnected = false. Counting or listing them is what
+         * kept "2 connected" and the leaver's row on screen after they were gone.
+         */
+        private fun livePartyPhones(
+            participants: List<com.shahdullah.nomatune.together.TogetherParticipant>,
+            selfParticipantId: String,
+        ): List<com.shahdullah.nomatune.together.TogetherParticipant> =
+            partyPhones(participants, selfParticipantId).filter { it.isConnected || it.isPending }
+
         private fun partyPhones(
             participants: List<com.shahdullah.nomatune.together.TogetherParticipant>,
             selfParticipantId: String,
@@ -729,9 +742,7 @@ class MusicTogetherViewModel
                     // Phones actually in the party, counted the same way the list is built.
                     // Counting the raw rows showed "3 connected" in a party of two, because
                     // a phone that changed hands during a transfer is carried twice.
-                    connectedCount =
-                        partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty())
-                            .count { it.isConnected && !it.isPending },
+                    connectedCount = livePartyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty()).size,
                     active = active,
                     error = state is TogetherSessionState.Error,
                     waitingApproval = isWaitingApproval,
@@ -793,10 +804,7 @@ class MusicTogetherViewModel
             val showModerationActions = state is TogetherSessionState.HostingOnline
             val participantModels =
                 MusicTogetherParticipantUiModels(
-                    partyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty())
-                        // The roster remembers names so the log can credit an actor who has
-                        // gone. Only devices actually in the party belong in this list.
-                        .filter { it.isConnected || it.isPending }
+                    livePartyPhones(roomState?.participants.orEmpty(), selfParticipantId.orEmpty())
                         .map { participant ->
                             MusicTogetherParticipantUiModel(
                                 id = participant.id,
@@ -950,10 +958,13 @@ class MusicTogetherViewModel
                             previousRoomState.queueHash == currentRoomState.queueHash &&
                             previousRoomState.repeatMode == currentRoomState.repeatMode &&
                             previousRoomState.shuffleEnabled == currentRoomState.shuffleEnabled &&
-                            // Compare ids only. The old comparison included each row's
-                            // "connected" flag and name, so a friend leaving (same id, flag
-                            // flipped) looked like no change at all and nothing was logged.
-                            previousRoomState.participants.map { it.id }.toSet() == currentRoomState.participants.map { it.id }.toSet() &&
+                            // Rows are kept after someone leaves so the log can still name
+                            // them, so a departure arrives as the same ids with a different
+                            // connected flag. Both parts have to be compared, otherwise
+                            // leaving is invisible: no log line and no change in the count.
+                            previousRoomState.participants.map { it.id } == currentRoomState.participants.map { it.id } &&
+                            previousRoomState.participants.map { it.isConnected } ==
+                            currentRoomState.participants.map { it.isConnected } &&
                             previousRoomState.lastActorId == currentRoomState.lastActorId
                     val actorAppeared =
                         previousRoomState != null &&

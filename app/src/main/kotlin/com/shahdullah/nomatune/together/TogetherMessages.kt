@@ -139,6 +139,23 @@ data class RoomSettingsUpdated(
     val settings: TogetherRoomSettings,
 ) : TogetherMessage
 
+/**
+ * The relay's corrected roster, pushed when a device leaves the party.
+ *
+ * It carries no playback state on purpose: its only job is to say who is still connected, so
+ * the party size and the participant list drop with the leave instead of waiting for the host
+ * to publish again.
+ */
+@Serializable
+@SerialName("room_summary")
+@Immutable
+data class RoomSummaryMessage(
+    val sessionId: String,
+    val maxMembers: Int = 0,
+    val settings: TogetherRoomSettings? = null,
+    val participants: List<TogetherParticipant> = emptyList(),
+) : TogetherMessage
+
 @Serializable
 @SerialName("participant_joined")
 @Immutable
