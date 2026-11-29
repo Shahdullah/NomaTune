@@ -3213,11 +3213,6 @@ class MusicService :
                 code == 429 -> t.serverMessage?.takeIf { it.isNotBlank() }
                     ?: getString(R.string.together_too_many_rooms)
 
-                // A wrong or missing relay password is the single most common failure, and it
-                // used to be reported as "the connection dropped", which sends people looking
-                // for a Wi-Fi fault. Name it.
-                code == 401 || code == 403 -> getString(R.string.together_bad_password)
-
                 code == 404 -> getString(R.string.together_session_not_found)
                 code != null && code in 500..599 -> getString(R.string.together_server_error)
                 else -> getString(R.string.together_connection_lost)
