@@ -1725,6 +1725,12 @@ class MainActivity : ComponentActivity() {
                                                                 overflowMenuExpanded = false
                                                                 navController.navigate(destination.route)
                                                             },
+                                                            onDiscordClick = {
+                                                                overflowMenuExpanded = false
+                                                                runCatching {
+                                                                    uriHandler.openUri("https://discord.gg/SA9k2THhnG")
+                                                                }
+                                                            },
                                                         )
                                                     }
                                                 },

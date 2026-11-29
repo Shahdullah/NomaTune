@@ -1214,4 +1214,5 @@
     <string name="queue_recommendations_failed">Couldn’t load recommendations</string>
     <string name="queue_action_failed">Couldn’t update the queue. Try again.</string>
     <string name="queue_undo_unavailable">Queue changed. Unable to undo.</string>
+    <string name="menu_discord" translatable="false">Discord</string>
 </resources>

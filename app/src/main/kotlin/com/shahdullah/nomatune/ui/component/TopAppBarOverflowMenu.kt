@@ -63,6 +63,7 @@ fun TopAppBarOverflowMenu(
     hasUpdateAvailable: Boolean,
     onDismissRequest: () -> Unit,
     onSelect: (MainMenuDestination) -> Unit,
+    onDiscordClick: () -> Unit,
 ) {
     val contentColor = if (pureBlack) Color.White else MaterialTheme.colorScheme.onSurface
     BlurredOverflowMenu(
@@ -99,6 +100,13 @@ fun TopAppBarOverflowMenu(
             iconRes = R.drawable.history,
             contentColor = contentColor,
             onClick = remember(onSelect) { { onSelect(MainMenuDestination.History) } },
+        )
+        OverflowMenuDivider()
+        OverflowAction(
+            label = stringResource(R.string.menu_discord),
+            iconRes = R.drawable.discord,
+            contentColor = contentColor,
+            onClick = onDiscordClick,
         )
         OverflowMenuDivider()
         OverflowAction(
