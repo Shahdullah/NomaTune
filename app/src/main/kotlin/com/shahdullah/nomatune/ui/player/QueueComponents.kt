@@ -1637,7 +1637,12 @@ fun QueueSheetContent(
     val queueWindows by playerConnection.queueWindows.collectAsState()
     val queueLength: Long =
         remember(queueWindows) {
-            queueWindows.sumOf { window -> ((window.mediaItem.metadata?.duration ?: 0L) * 1000L) }
+            var total = 0L
+            queueWindows.forEach { window ->
+                val duration = window.mediaItem.metadata?.duration ?: 0L
+                total += duration * 1000L
+            }
+            total
         }
     val currentPlayingUid =
         remember(currentWindowIndex, queueWindows) {
