@@ -18,7 +18,15 @@ import kotlinx.serialization.Serializable
 data class MusicQueueRenderer(
     val content: Content?,
     val header: Header?,
+    // Chip row above the queue: All / Familiar / Popular / Discover / Deep cuts. Each chip
+    // carries the endpoint of the queue it switches to.
+    val subHeaderChipCloud: SubHeaderChipCloud? = null,
 ) {
+    @Serializable
+    data class SubHeaderChipCloud(
+        val chipCloudRenderer: SectionListRenderer.Header.ChipCloudRenderer?,
+    )
+
     @Serializable
     data class Content(
         val playlistPanelRenderer: PlaylistPanelRenderer,

@@ -22,6 +22,21 @@ import com.shahdullah.nomatune.innertube.models.oddElements
 import com.shahdullah.nomatune.innertube.models.splitBySeparator
 import com.shahdullah.nomatune.innertube.utils.parseTime
 
+/**
+ * One chip of the queue's chip row.
+ *
+ * [endpoint] is the queue to switch to; [deselectEndpoint] switches back off a chip that is
+ * already selected. Both are watch-playlist endpoints, so switching a chip is simply asking
+ * for that queue instead.
+ */
+data class QueueChip(
+    val id: String,
+    val title: String,
+    val selected: Boolean,
+    val endpoint: WatchEndpoint,
+    val deselectEndpoint: WatchEndpoint? = null,
+)
+
 data class NextResult(
     val title: String? = null,
     val items: List<SongItem>,
@@ -30,6 +45,7 @@ data class NextResult(
     val relatedEndpoint: BrowseEndpoint? = null,
     val continuation: String?,
     val endpoint: WatchEndpoint, // current or continuation next endpoint
+    val queueChips: List<QueueChip> = emptyList(),
 )
 
 object NextPage {

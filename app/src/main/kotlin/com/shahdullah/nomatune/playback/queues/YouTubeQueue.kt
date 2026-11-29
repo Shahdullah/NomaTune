@@ -28,6 +28,13 @@ class YouTubeQueue(
 ) : Queue {
     private var continuation: String? = null
 
+    /**
+     * The chip row YouTube sent with this queue: All / Familiar / Popular / Discover / Deep
+     * cuts. Switching a chip is just loading the queue its endpoint points at.
+     */
+    var chips: List<com.shahdullah.nomatune.innertube.pages.QueueChip> = emptyList()
+        private set
+
     override suspend fun getInitialStatus(): Queue.Status {
         val nextResult =
             withContext(IO) {
@@ -39,6 +46,7 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
+        if (nextResult.queueChips.isNotEmpty()) chips = nextResult.queueChips
         return Queue.Status(
             title = nextResult.title,
             items = nextResult.items.map { it.toMediaItem() },
@@ -62,6 +70,7 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
+        if (nextResult.queueChips.isNotEmpty()) chips = nextResult.queueChips
         return nextResult.items.map { it.toMediaItem() }
     }
 

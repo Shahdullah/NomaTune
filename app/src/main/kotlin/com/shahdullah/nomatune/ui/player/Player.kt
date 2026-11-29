@@ -1757,19 +1757,13 @@ fun BottomSheetPlayer(
                 }
             }
 
-        if (showQueueSheet) {
-            QueueSheetContent(
-                onDismiss = { showQueueSheet = false },
-                navController = navController,
-                pureBlack = pureBlack,
-                onShowLyrics = {
-                    showQueueSheet = false
-                    isLyricsScreenVisible = true
-                },
-                onSleepTimerClick = { showSleepTimerDialog = true },
-                playerBottomSheetState = state,
-            )
-        }
+        QueueSheetScreen(
+            visible = showQueueSheet,
+            onDismiss = { showQueueSheet = false },
+            navController = navController,
+            playerBottomSheetState = state,
+            pureBlack = pureBlack,
+        )
 
         Queue(
             state = queueSheetState,

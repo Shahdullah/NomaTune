@@ -66,6 +66,7 @@ import com.shahdullah.nomatune.innertube.pages.LibraryPage
 import com.shahdullah.nomatune.innertube.pages.MoodAndGenres
 import com.shahdullah.nomatune.innertube.pages.NewReleaseAlbumPage
 import com.shahdullah.nomatune.innertube.pages.NextPage
+import com.shahdullah.nomatune.innertube.pages.QueueChip
 import com.shahdullah.nomatune.innertube.pages.NextResult
 import com.shahdullah.nomatune.innertube.pages.PlaylistContinuationPage
 import com.shahdullah.nomatune.innertube.pages.PlaylistPage
@@ -1455,9 +1456,34 @@ object YouTube {
             ?: response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
                 ?.watchNextTabbedResultsRenderer?.tabs?.get(0)?.tabRenderer?.content?.musicQueueRenderer
                 ?.content?.playlistPanelRenderer!!
-        val title = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
+        val queueRenderer = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
             ?.watchNextTabbedResultsRenderer?.tabs?.get(0)?.tabRenderer?.content?.musicQueueRenderer
-            ?.header?.musicQueueHeaderRenderer?.subtitle?.runs?.firstOrNull()?.text
+        val title = queueRenderer?.header?.musicQueueHeaderRenderer?.subtitle?.runs?.firstOrNull()?.text
+
+        // The chip row above the queue. Without this the chips were a decoration with nothing
+        // behind them; each chip carries the endpoint of the queue it switches to.
+        val queueChips =
+            queueRenderer?.subHeaderChipCloud?.chipCloudRenderer?.chips
+                .orEmpty()
+                .mapIndexedNotNull { index, chip ->
+                    val renderer = chip.chipCloudChipRenderer
+                    val label =
+                        (renderer.text?.runs?.joinToString("") { run -> run.text } ?: renderer.text?.simpleText)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: return@mapIndexedNotNull null
+                    val command =
+                        (renderer.navigationEndpoint.watchPlaylistEndpoint
+                            ?: renderer.onDeselectedCommand?.watchPlaylistEndpoint)
+                            ?.takeIf { it.videoId.isNullOrBlank() || true }
+                            ?: return@mapIndexedNotNull null
+                    QueueChip(
+                        id = "${renderer.uniqueId.orEmpty()}:$index",
+                        title = label,
+                        selected = renderer.isSelected,
+                        endpoint = command,
+                        deselectEndpoint = renderer.onDeselectedCommand?.watchPlaylistEndpoint,
+                    )
+                }
         val items = playlistPanelRenderer.contents.mapNotNull { content ->
             content.playlistPanelVideoRenderer
                 ?.let(NextPage::fromPlaylistPanelVideoRenderer)
@@ -1472,6 +1498,7 @@ object YouTube {
                 return@runCatching next(watchPlaylistEndpoint).getOrThrow().let { result ->
                     result.copy(
                         title = title,
+                        queueChips = result.queueChips.ifEmpty { queueChips },
                         items = songs + result.items,
                         lyricsEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint,
                         relatedEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint,
@@ -1488,7 +1515,8 @@ object YouTube {
             lyricsEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint,
             relatedEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint,
             continuation = playlistPanelRenderer.continuations?.getContinuation(),
-            endpoint = endpoint
+            endpoint = endpoint,
+            queueChips = queueChips,
         )
     }
 

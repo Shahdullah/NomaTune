@@ -1283,6 +1283,7 @@ class MusicService :
         withContext(Dispatchers.Main) {
             currentQueue = continuationQueue
             queueTitle = initialStatus.title
+            refreshQueueChips()
 
             val items = initialStatus.items
             if (items.isEmpty()) {
@@ -2829,6 +2830,7 @@ class MusicService :
             }
             if (initialStatus.title != null) {
                 queueTitle = initialStatus.title
+            refreshQueueChips()
             }
             if (initialStatus.items.isEmpty()) return@launch
             if (queue.preloadItem != null) {
@@ -2950,6 +2952,7 @@ class MusicService :
 
             if (initialStatus.title != null) {
                 queueTitle = initialStatus.title
+            refreshQueueChips()
             }
 
             val radioItems = initialStatus.items.filter { item ->
@@ -2990,6 +2993,30 @@ class MusicService :
         }
         autoAddedMediaIds.clear()
         currentQueue = EmptyQueue
+    }
+
+    /** The queue's chip row (All / Familiar / Popular / Discover / Deep cuts). */
+    val queueChips =
+        MutableStateFlow<List<com.shahdullah.nomatune.innertube.pages.QueueChip>>(emptyList())
+
+    private fun refreshQueueChips() {
+        queueChips.value = (currentQueue as? com.shahdullah.nomatune.playback.queues.YouTubeQueue)?.chips.orEmpty()
+    }
+
+    /**
+     * Switches the queue to the one a chip points at, the way the reference player does it:
+     * the chip carries a watch-playlist endpoint, so selecting it loads that queue.
+     */
+    fun selectQueueChip(endpoint: com.shahdullah.nomatune.innertube.models.WatchEndpoint) {
+        scope.launch(SilentHandler) {
+            val currentMeta = player.currentMetadata
+            val queue =
+                com.shahdullah.nomatune.playback.queues.YouTubeQueue(
+                    endpoint = endpoint,
+                    preloadItem = currentMeta,
+                )
+            playQueue(queue, playWhenReady = player.playWhenReady)
+        }
     }
 
     fun onInfiniteQueueEnabled() {
