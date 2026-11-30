@@ -681,6 +681,8 @@ class MusicService :
     private var togetherIsOnlineSession: Boolean = false
     @Volatile
     private var togetherApplyingRemote: Boolean = false
+    /** When this phone last nudged its own position to match the host. Socket thread only. */
+    private var togetherLastDriftCorrectionAtElapsedMs: Long = 0L
     @Volatile
     private var togetherSuppressEchoUntilElapsedMs: Long = 0L
     @Volatile
@@ -3704,6 +3706,11 @@ class MusicService :
         maxMembers: Int = 10,
     ) {
         ensureScopesActive()
+        // Remember the name this party is hosted under. A host that is later demoted has to
+        // rejoin as a guest, and it never went through the join path - so without this it came
+        // back into its own party as "Guest", which is the row named "Guest" that appeared on
+        // both phones and the bare hex id in the activity log.
+        togetherSelfDisplayName = displayName.trim().takeIf { it.isNotBlank() } ?: togetherSelfDisplayName
         // Hosting a new party: nothing that came before it is still being left.
         togetherLeavingOnPurpose = false
         scope.launch(SilentHandler) {
@@ -4870,6 +4877,8 @@ class MusicService :
                     togetherSelfDisplayName
                         ?.trim()
                         ?.takeIf { it.isNotBlank() }
+                        ?: selfId?.let { id -> togetherRoster[id]?.trim()?.takeIf { it.isNotBlank() } }
+                        ?: android.os.Build.MODEL?.trim()?.takeIf { it.isNotBlank() }
                         ?: getString(R.string.together_role_guest)
                 val rejoinCode = hosting?.code
                 togetherBroadcastJob?.cancel()
@@ -5415,30 +5424,34 @@ class MusicService :
                             player.playWhenReady != state.isPlaying
 
                     if (indexChanged) {
+                        // A seek within the queue this phone already holds needs no prepare:
+                        // preparing again makes the player fetch the source from the start of
+                        // the window, which is the spinner the guest sat in while the song was
+                        // audible underneath.
                         player.seekTo(index.coerceAtMost(player.mediaItemCount - 1), targetPos)
-                        player.prepare()
                         player.playWhenReady = state.isPlaying
                     } else if (stateChanged) {
                         if (player.repeatMode != state.repeatMode) player.repeatMode = state.repeatMode
                         if (player.shuffleModeEnabled != state.shuffleEnabled) player.shuffleModeEnabled = state.shuffleEnabled
                         if (player.playWhenReady != state.isPlaying) {
                             player.playWhenReady = state.isPlaying
-                            val drift = kotlin.math.abs(player.currentPosition - targetPos)
-                            if (drift > 100) {
-                                player.seekTo(targetPos)
-                                player.prepare()
-                            }
                         }
                     } else {
                         val drift = kotlin.math.abs(player.currentPosition - targetPos)
-                        // Correct drift this much before seeking. Larger than before, because
-                        // every correction is a seek the guest can hear.
-                        val seekThreshold = 400L
-                        val threshold = if (state.isPlaying) seekThreshold else 200L
-                        
-                        if (drift > threshold) {
+                        // Correct drift this much before seeking, and never more often than the
+                        // cooldown below.
+                        //
+                        // Every correction used to be "seek and prepare". On a guest that is
+                        // buffering - which is exactly when drift grows - preparing again throws
+                        // away the buffer it had just filled, so the next state arrived with more
+                        // drift and asked for another prepare. That is the loading spinner that
+                        // never went away while the song could be heard underneath.
+                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                        val mayCorrect = nowElapsed - togetherLastDriftCorrectionAtElapsedMs > 3_000L
+                        val threshold = if (state.isPlaying) 1_500L else 400L
+                        if (drift > threshold && mayCorrect && !needsRebuild) {
+                            togetherLastDriftCorrectionAtElapsedMs = nowElapsed
                             player.seekTo(targetPos)
-                            player.prepare()
                         }
                     }
                     togetherLastRemoteAppliedIndex = index
