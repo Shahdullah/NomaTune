@@ -233,7 +233,8 @@ class TogetherOnlineHost(
                             header("Authorization", "Bearer $token")
                         },
                     ) {
-                        session = this
+                        val live = this
+                        session = live
                         val hello =
                             ClientHello(
                                 protocolVersion = TogetherProtocolVersion,
@@ -243,7 +244,7 @@ class TogetherOnlineHost(
                                 displayName = hostDisplayName.trim(),
                             )
                         send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
-                        runLoop(this, candidate)
+                        runLoop(live, candidate)
                         // Wait for our own reader to finish with this socket before leaving
                         // the block, which closes it. A socket handed to a listener after a
                         // transfer is still being read, and it must not be closed under it.
@@ -621,7 +622,10 @@ class TogetherOnlineHost(
         }
     }
 
-    private suspend fun runLoop(session: WebSocketSession, wsUrl: String) {
+    /** The close frame the relay sent, or null when the socket ended without one. */
+    private suspend fun WebSocketSession.closeReason(): CloseReason? = closeReason.await()
+
+    private suspend fun runLoop(ws: WebSocketSession, wsUrl: String) {
         loopJob =
             scope.launch {
                 var closeReason: CloseReason? = null
@@ -629,11 +633,11 @@ class TogetherOnlineHost(
                     while (true) {
                         val frame =
                             try {
-                                session.incoming.receive()
+                                ws.incoming.receive()
                             } catch (_: ClosedReceiveChannelException) {
                                 // The relay's close frame is how a replacement close from a
                                 // transfer is told apart from a dropped link.
-                                closeReason = runCatching { session.closeReason.await() }.getOrNull()
+                                closeReason = runCatching<CloseReason?> { ws.closeReason() }.getOrNull()
                                 break
                             }
 
@@ -650,7 +654,7 @@ class TogetherOnlineHost(
                                 if (message.sessionId == sessionId) {
                                     hostParticipantId = message.participantId
                                     mutex.withLock { settings = message.settings }
-                                    startHeartbeat(session)
+                                    startHeartbeat(ws)
                                 }
                             }
 
@@ -839,10 +843,10 @@ class TogetherOnlineHost(
                     // it must not be closed here, or the phone that just lost the party goes
                     // silent at the moment it should start listening to the new host.
                     if (!closingOnPurpose) {
-                        runCatching { session?.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnected")) }
+                        runCatching { ws.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnected")) }
                         // Only forget the socket if it is still the one this loop read; a
                         // newer connection may already have replaced it.
-                        if (this.session === session) this.session = null
+                        if (this.session === ws) this.session = null
                         // A close the relay makes because a newer connection replaced this one
                         // is not a failure to report. Every other close is a real drop, which
                         // the caller retries.
