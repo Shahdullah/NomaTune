@@ -4875,6 +4875,20 @@ class MusicService :
                         )
                 }
                 showTogetherNotice(getString(R.string.together_host_changed), key = "HOST_CHANGED")
+                // The old host keeps a HOST socket and has no guest client, so every guest action
+                // (play, skip, add) hit "connection lost" and it never followed the new host.
+                // Drop the host socket and join the same party again as an ordinary guest.
+                val rejoinCode = hosting?.code
+                if (rejoinCode != null) {
+                    val rejoinName = togetherSelfDisplayName.orEmpty()
+                    ioScope.launch(SilentHandler) {
+                        kotlinx.coroutines.delay(500)
+                        joinTogetherOnline(
+                            code = rejoinCode,
+                            displayName = rejoinName.ifBlank { getString(R.string.together_role_guest) },
+                        )
+                    }
+                }
             }
 
             is com.shahdullah.nomatune.together.TogetherServerEvent.SettingsUpdated -> {
@@ -5241,27 +5255,22 @@ class MusicService :
         // state, so a guest can place the song where the host is *now* instead of where it
         // was a second or two ago. The old code used a flat 300 ms on an online party,
         // which is why a guest stayed behind by however much the round trip really was.
-        val hostOffset = state.clockOffsetMs
-        val ownOffset =
-            if (hostOffset != 0L) {
-                0L
-            } else if (togetherIsOnlineSession) {
-                // Older state, published before the host measured its clock: fall back to
-                // the relay round trip this phone measured for itself.
-                togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L
-            } else {
-                togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L
-            }
-        val correctedSentAt = sentAt + hostOffset + ownOffset
+        // Put both phones on the relay's clock. serverNow = my uptime + (relay - me);
+        // the host stamped the state with ITS uptime + (relay - host). The old code threw the
+        // guest's own offset away whenever the host's was known, so it subtracted an uptime
+        // from an epoch time, always got a negative age, clamped it to 0 and never compensated.
+        val guestOffset = togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L
+        val clocksKnown = state.clockOffsetMs != 0L && guestOffset != 0L && sentAt > 0L
         val measuredAge =
-            if (sentAt > 0L && correctedSentAt > 0L) {
-                (now - correctedSentAt).coerceIn(0L, 5_000L)
+            if (clocksKnown) {
+                ((now + guestOffset) - (sentAt + state.clockOffsetMs)).coerceIn(0L, 5_000L)
+            } else if (togetherIsOnlineSession) {
+                350L // no clock sync yet: the old flat guess, only until the first pongs arrive
             } else {
                 0L
             }
-        // Half the measured trip is the average delay between us and the host; the state is
-        // played from there so the two phones land together instead of the guest trailing.
-        val estimatedOnlineLatency = if (togetherIsOnlineSession) measuredAge / 2 else measuredAge
+        // measuredAge is already the full host-to-here age. It used to be halved.
+        val estimatedOnlineLatency = measuredAge
         // While rendering catches up after our own request, the transitions the player emits
         // must not be forwarded back to the host as new guest actions: that loop is what left
         // the guest jittering and the log filling with repeated entries.
@@ -5351,7 +5360,7 @@ class MusicService :
                         val drift = kotlin.math.abs(player.currentPosition - targetPos)
                         // Correct drift this much before seeking. Larger than before, because
                         // every correction is a seek the guest can hear.
-                        val seekThreshold = if (togetherIsOnlineSession) 5000L else 2500L
+                        val seekThreshold = 400L
                         val threshold = if (state.isPlaying) seekThreshold else 200L
                         
                         if (drift > threshold) {
