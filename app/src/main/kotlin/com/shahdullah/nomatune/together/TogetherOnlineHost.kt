@@ -623,7 +623,8 @@ class TogetherOnlineHost(
     }
 
     /** The close frame the relay sent, or null when the socket ended without one. */
-    private suspend fun WebSocketSession.closeReason(): CloseReason? = closeReason.await()
+    private suspend fun relayCloseReason(ws: WebSocketSession): CloseReason? =
+        runCatching<CloseReason?> { ws.closeReason.await() }.getOrNull()
 
     private suspend fun runLoop(ws: WebSocketSession, wsUrl: String) {
         loopJob =
@@ -637,7 +638,7 @@ class TogetherOnlineHost(
                             } catch (_: ClosedReceiveChannelException) {
                                 // The relay's close frame is how a replacement close from a
                                 // transfer is told apart from a dropped link.
-                                closeReason = runCatching<CloseReason?> { ws.closeReason() }.getOrNull()
+                                closeReason = relayCloseReason(ws)
                                 break
                             }
 
@@ -846,7 +847,8 @@ class TogetherOnlineHost(
                         runCatching { ws.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnected")) }
                         // Only forget the socket if it is still the one this loop read; a
                         // newer connection may already have replaced it.
-                        if (this.session === ws) this.session = null
+                        val stored = this@TogetherOnlineHost.session
+                        if (stored === ws) this@TogetherOnlineHost.session = null
                         // A close the relay makes because a newer connection replaced this one
                         // is not a failure to report. Every other close is a real drop, which
                         // the caller retries.
