@@ -3764,6 +3764,7 @@ class MusicService :
 
             togetherOnlineHost = onlineHost
             observePendingApprovals(onlineHost)
+            togetherHostReconnectAttempts = 0
 
             scope.launch(SilentHandler) {
                 togetherSessionState.value =
@@ -4552,6 +4553,7 @@ class MusicService :
             }
             togetherOnlineHost = onlineHost
             observePendingApprovals(onlineHost)
+            togetherHostReconnectAttempts = 0
             togetherIsOnlineSession = true
             // This phone is the host now: if it drops, it has to come back with the host key.
             // The listener keys it used a moment ago are the ones the relay already replaced,
@@ -4815,6 +4817,43 @@ class MusicService :
                 togetherBroadcastJob = null
                 val selfId = togetherSelfParticipantId
                 val sessionId = hosting?.sessionId
+                // Keep following the party. The relay swapped the roles on the socket that is
+                // already open, so this connection now carries what the new host publishes;
+                // closing it here is what stopped the music on this phone and showed the other
+                // one "connection to the party dropped".
+                val demotedHost = togetherOnlineHost
+                val guestKeyNow = event.guestKey?.trim()?.takeIf { it.isNotBlank() }
+                // The key is set before anything can drop, so a reconnect in that window uses
+                // the key this phone holds now rather than the one the relay just retired.
+                if (guestKeyNow != null && sessionId != null) {
+                    val url =
+                        com.shahdullah.nomatune.together.TogetherOnlineEndpoint.withSessionKey(
+                            url =
+                                com.shahdullah.nomatune.together.TogetherOnlineEndpoint.onlineWebSocketUrlOrNull(
+                                    rawWsUrl = "/v1/together/ws?sid=$sessionId",
+                                    baseUrl = togetherOnlineBaseUrl.orEmpty(),
+                                ).orEmpty(),
+                            sessionKey = guestKeyNow,
+                        )
+                    if (url.isNotBlank()) {
+                        togetherHostRejoinWanted = null
+                        togetherGuestRejoinWanted = url to guestKeyNow
+                        togetherRejoin = {
+                            togetherClient?.connect(
+                                wsUrl = url,
+                                sessionId = sessionId,
+                                sessionKey = guestKeyNow,
+                                displayName = togetherSelfDisplayName ?: "",
+                            )
+                        }
+                    }
+                }
+                if (demotedHost != null && sessionId != null) {
+                    demotedHost.detachAsListener { state ->
+                        ioScope.launch(SilentHandler) { applyRemoteRoomState(state) }
+                    }
+                }
+                togetherHostReconnectAttempts = 0
                 if (sessionId != null) {
                     togetherSessionState.value =
                         com.shahdullah.nomatune.together.TogetherSessionState.Joined(
@@ -4862,6 +4901,16 @@ class MusicService :
             is com.shahdullah.nomatune.together.TogetherServerEvent.Error -> {
                 val current = togetherSessionState.value
                 if (current is com.shahdullah.nomatune.together.TogetherSessionState.Idle) return
+                // A host whose socket dropped is not a party that ended: the room is still on
+                // the relay and this phone still owns it. Tearing the party down here is what
+                // threw a phone out the moment its connection blinked - and after a transfer
+                // it is what the phone that lost the party did, which the other phone showed
+                // as "connection to the party dropped".
+                val hosting = current as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                if (hosting != null && togetherOnlineHost != null && !togetherWasRemoved) {
+                    reconnectOnlineHostSoon()
+                    return
+                }
                 togetherSessionState.value =
                     com.shahdullah.nomatune.together.TogetherSessionState.Error(
                         message = event.message,
@@ -5418,6 +5467,9 @@ class MusicService :
      * took both phones out of the party.
      */
     private var togetherIgnoreOwnDisconnect = false
+
+    /** How many times the host socket has been reopened after a drop, reset when it is back. */
+    private var togetherHostReconnectAttempts: Int = 0
     private var togetherRejoin: (suspend () -> Unit)? = null
     private var togetherReconnectAttempts: Int = 0
 
@@ -5462,6 +5514,47 @@ class MusicService :
      * never did. Rejoining is cheap: the same session and key are reused, so the party sees
      * the same device come back rather than a new participant.
      */
+    /**
+     * Reconnects a host socket that dropped, keeping the party alive.
+     *
+     * The guest side always had this; the host side never did, so a host whose connection
+     * blinked lost the party even though the room was still on the relay and still theirs.
+     * The key comes from `togetherHostRejoinWanted`, which a transfer updates, so a phone that
+     * was just handed the party reconnects with the key it now owns.
+     */
+    private fun reconnectOnlineHostSoon() {
+        val host = togetherOnlineHost ?: return
+        val target = togetherHostRejoinWanted ?: return
+        if (host.isLive) {
+            togetherHostReconnectAttempts = 0
+            return
+        }
+        if (togetherHostReconnectAttempts >= 6) {
+            val current = togetherSessionState.value
+            if (current is com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline) {
+                togetherSessionState.value =
+                    com.shahdullah.nomatune.together.TogetherSessionState.Error(
+                        message = getString(R.string.together_connection_lost),
+                        recoverable = true,
+                    )
+                ioScope.launch(SilentHandler) { stopTogetherInternal() }
+            }
+            return
+        }
+        togetherHostReconnectAttempts++
+        val delayMs = 600L * togetherHostReconnectAttempts
+        ioScope.launch(SilentHandler) {
+            kotlinx.coroutines.delay(delayMs)
+            if (togetherOnlineHost !== host) return@launch
+            if (host.isLive) {
+                togetherHostReconnectAttempts = 0
+                return@launch
+            }
+            runCatching { host.connect(target.first) }
+                .onFailure { Timber.tag("Together").w(it, "host rejoin failed") }
+        }
+    }
+
     private fun reconnectTogetherSoon() {
         val rejoin = togetherRejoin ?: return
         if (togetherReconnectAttempts >= 5) {
@@ -5507,6 +5600,7 @@ class MusicService :
         runCatching { togetherClient?.sendLeaveIfGuest() }
         togetherRejoin = null
         togetherReconnectAttempts = 0
+        togetherHostReconnectAttempts = 0
         togetherBroadcastJob?.cancel()
         togetherBroadcastJob = null
 
@@ -5543,6 +5637,9 @@ class MusicService :
         togetherClient = null
 
         try {
+            // Stop following first: a phone demoted by a transfer keeps listening on its
+            // socket, and that listener would otherwise outlive the party.
+            togetherOnlineHost?.stopListening()
             togetherOnlineHost?.disconnect()
         } catch (_: Exception) {}
         togetherOnlineHost = null

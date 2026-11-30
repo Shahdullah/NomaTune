@@ -46,6 +46,8 @@ sealed interface TogetherServerEvent {
     /** The party was handed to someone else. */
     data class HostTransferred(
         val hostId: String,
+        /** The key this phone holds after the swap: as a guest, or as the new host. */
+        val guestKey: String? = null,
     ) : TogetherServerEvent
 
     /** This device's participant id, when the relay confirms it on a rejoin. */

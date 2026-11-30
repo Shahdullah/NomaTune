@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,6 +91,10 @@ class TogetherOnlineHost(
     private var settings: TogetherRoomSettings = initialSettings
 
     private var session: WebSocketSession? = null
+
+    /** True from the moment a connection is asked for until its socket is up or it fails. */
+    @Volatile
+    private var isOpening: Boolean = false
     private var loopJob: Job? = null
     private var hostParticipantId: String? = null
 
@@ -177,6 +180,15 @@ class TogetherOnlineHost(
     var onEvent: ((TogetherServerEvent) -> Unit)? = null
 
     suspend fun connect(wsUrl: String) {
+        isOpening = true
+        try {
+            connectInner(wsUrl)
+        } finally {
+            isOpening = false
+        }
+    }
+
+    private suspend fun connectInner(wsUrl: String) {
         disconnect()
         closingOnPurpose = false
         hostParticipantId = null
@@ -232,6 +244,10 @@ class TogetherOnlineHost(
                             )
                         send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
                         runLoop(this, candidate)
+                        // Wait for our own reader to finish with this socket before leaving
+                        // the block, which closes it. A socket handed to a listener after a
+                        // transfer is still being read, and it must not be closed under it.
+                        runCatching { loopJob?.join() }
                     }
                     return
                 } catch (t: Throwable) {
@@ -333,8 +349,12 @@ class TogetherOnlineHost(
         heartbeatJob?.cancel()
         heartbeatJob = null
         loopJob?.cancel()
-        loopJob?.cancelAndJoin()
         loopJob = null
+        listenerEndedOnPurpose = true
+        listenerJob?.cancel()
+        listenerJob = null
+        // No waiting here: this is called from the very coroutine that owns the loop, and
+        // joining a job from its own frame is how a disconnect used to hang.
         runCatching { session?.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnect")) }
         session = null
         hostParticipantId = null
@@ -343,7 +363,97 @@ class TogetherOnlineHost(
         pendingApprovals.value = emptyList()
     }
 
+    /**
+     * True when the relay closed this socket because another connection for the same device
+     * introduced itself - which is what a transfer does to the phone that lost the party.
+     */
+    private fun wasReplacedByNewerConnection(reason: CloseReason?): Boolean {
+        val code = reason?.code?.toInt()
+        val text = reason?.message.orEmpty()
+        return code == 4004 || text.contains("Replaced", ignoreCase = true)
+    }
+
+    private var listenerJob: Job? = null
+
+    @Volatile
+    private var listenerEndedOnPurpose = false
+
+    /**
+     * Stops being the host but keeps the connection, and follows the party from now on.
+     *
+     * The socket is handed over rather than closed: the relay swapped the roles on the very
+     * socket that is already open, so the same connection now carries what the new host
+     * publishes. Without this the demoted phone sat on an idle socket - nothing arrived,
+     * playback stopped, and the other phone read that as the party dropping.
+     */
+    fun detachAsListener(onState: (TogetherRoomState) -> Unit) {
+        closingOnPurpose = true
+        listenerEndedOnPurpose = false
+        // No longer the host: nothing about publishing or approving belongs to this phone.
+        hostParticipantId = null
+        guests.clear()
+        lastParticipants = emptyList()
+        pendingApprovals.value = emptyList()
+        loopJob?.cancel()
+        loopJob = null
+        val live = session
+        if (live == null) {
+            onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
+            return
+        }
+        listenerJob?.cancel()
+        listenerJob =
+            scope.launch {
+                try {
+                    while (true) {
+                        val frame =
+                            try {
+                                live.incoming.receive()
+                            } catch (_: ClosedReceiveChannelException) {
+                                break
+                            }
+                        val text = (frame as? Frame.Text)?.readText() ?: continue
+                        val message =
+                            runCatching { TogetherJson.json.decodeFromString(TogetherMessage.serializer(), text) }
+                                .getOrNull() ?: continue
+                        when (message) {
+                            is RoomStateMessage -> if (message.state.sessionId == sessionId) onState(message.state)
+                            is RoomSummaryMessage,
+                            is HostTransferred,
+                            -> Unit
+                            else -> Unit
+                        }
+                    }
+                } catch (t: kotlinx.coroutines.CancellationException) {
+                    throw t
+                } catch (_: Throwable) {
+                    // Falls through to the notice below: the party is still this phone's to
+                    // follow, so the caller is told and it reconnects.
+                } finally {
+                    // Only a listener that stopped on its own is a drop. One the caller
+                    // cancelled is the caller's own business and must not be reported back.
+                    if (!listenerEndedOnPurpose) onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
+                }
+            }
+    }
+
+    /** Stops the listen-only loop that follows a transfer, on purpose. */
+    fun stopListening() {
+        listenerEndedOnPurpose = true
+        listenerJob?.cancel()
+        listenerJob = null
+    }
+
     fun currentParticipants(): List<TogetherParticipant> = lastParticipants
+
+    /**
+     * True while this host socket is open, counting the moment it is still being opened.
+     *
+     * A reconnect decided in the gap between "asked to connect" and "socket is up" would
+     * otherwise open a second connection and have the relay replace the first.
+     */
+    val isLive: Boolean
+        get() = isOpening || session?.isActive == true
 
     suspend fun currentSettings(): TogetherRoomSettings = mutex.withLock { settings }
 
@@ -514,12 +624,16 @@ class TogetherOnlineHost(
     private suspend fun runLoop(session: WebSocketSession, wsUrl: String) {
         loopJob =
             scope.launch {
+                var closeReason: CloseReason? = null
                 try {
                     while (true) {
                         val frame =
                             try {
                                 session.incoming.receive()
                             } catch (_: ClosedReceiveChannelException) {
+                                // The relay's close frame is how a replacement close from a
+                                // transfer is told apart from a dropped link.
+                                closeReason = runCatching { session.closeReason.await() }.getOrNull()
                                 break
                             }
 
@@ -612,7 +726,12 @@ class TogetherOnlineHost(
                                     // Our device is no longer the host; the party is still
                                     // running and whoever was handed it now drives playback.
                                     if (message.hostId != hostId) {
-                                        onEvent?.invoke(TogetherServerEvent.HostTransferred(message.hostId))
+                                        // The notice carries the key this phone holds now, so
+                                        // a drop later is reopened as a guest instead of with
+                                        // a key the relay has already retired.
+                                        onEvent?.invoke(
+                                            TogetherServerEvent.HostTransferred(message.hostId, message.guestKey),
+                                        )
                                     }
                                 }
                             }
@@ -716,8 +835,26 @@ class TogetherOnlineHost(
                     hostParticipantId = null
                     guests.clear()
                     lastParticipants = emptyList()
-                    runCatching { session.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnected")) }
-                    if (!closingOnPurpose) onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
+                    // A socket handed to a listener after a transfer is alive and in use:
+                    // it must not be closed here, or the phone that just lost the party goes
+                    // silent at the moment it should start listening to the new host.
+                    if (!closingOnPurpose) {
+                        runCatching { session?.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnected")) }
+                        // Only forget the socket if it is still the one this loop read; a
+                        // newer connection may already have replaced it.
+                        if (this.session === session) this.session = null
+                        // A close the relay makes because a newer connection replaced this one
+                        // is not a failure to report. Every other close is a real drop, which
+                        // the caller retries.
+                        if (!wasReplacedByNewerConnection(closeReason)) {
+                            onEvent?.invoke(
+                                TogetherServerEvent.Error(
+                                    closeReason?.message?.takeIf { it.isNotBlank() } ?: "Disconnected",
+                                    null,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         loopJob?.join()
