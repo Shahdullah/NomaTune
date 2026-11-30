@@ -351,7 +351,25 @@ class MusicService :
 
     private var scopeJob = Job()
     private var scope = CoroutineScope(Dispatchers.Main + scopeJob)
-    private var ioScope = CoroutineScope(Dispatchers.IO + scopeJob)
+
+    /**
+     * Where a failure in this service's background work goes.
+     *
+     * The IO scope is a plain thread pool. A failure escaping a coroutine launched on it had
+     * nowhere to go but the thread, and a throw on a bare pool thread ends the process - that
+     * is the crash that arrived right after a transfer, a socket read failing while the party
+     * was changing hands ("Software caused connection abort" from the websocket reader).
+     *
+     * A socket that breaks is not a reason to close the app: every failure this service can
+     * produce is either reported on the Together screen by the code that owns it, or is a drop
+     * that is about to be reconnected. It is logged, and the app stays up.
+     */
+    private val ioFailureHandler =
+        kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+            Timber.tag("MusicService").w(throwable, "background failure, app kept running")
+        }
+
+    private var ioScope = CoroutineScope(Dispatchers.IO + scopeJob + ioFailureHandler)
     private val binder = MusicBinder()
     private var hasBoundClients = false
     private var idleStopJob: Job? = null
@@ -1287,7 +1305,7 @@ class MusicService :
             scope = CoroutineScope(Dispatchers.Main + scopeJob)
         }
         if (!ioScope.isActive) {
-            ioScope = CoroutineScope(Dispatchers.IO + scopeJob)
+            ioScope = CoroutineScope(Dispatchers.IO + scopeJob + ioFailureHandler)
         }
     }
 
@@ -4400,6 +4418,15 @@ class MusicService :
                                 if (togetherWasRemoved) return@collect
                                 val current = togetherSessionState.value
                                 if (current is com.shahdullah.nomatune.together.TogetherSessionState.Idle) return@collect
+                                // A party this phone HOSTS never ends because a guest socket
+                                // closed. A host that was handed the party still has its old
+                                // guest socket being torn down for a moment, and closing that
+                                // one is this app's own doing - it must not end the party.
+                                if (current is com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline &&
+                                    togetherOnlineHost != null
+                                ) {
+                                    return@collect
+                                }
                                 if (togetherRejoin != null && togetherReconnectAttempts < 5 && current is com.shahdullah.nomatune.together.TogetherSessionState.Joined) {
                                     reconnectTogetherSoon()
                                     return@collect
@@ -4612,7 +4639,7 @@ class MusicService :
                 var lastPublished: com.shahdullah.nomatune.together.TogetherRoomState? = null
                 var lastPublishedAt = 0L
                 while (togetherOnlineHost === onlineHost) {
-                    val state = buildTogetherRoomState(sessionId = sessionId, hostId = togetherHostId)
+                    val state = buildTogetherRoomState(sessionId = sessionId, hostId = currentHostId())
                     val now = android.os.SystemClock.elapsedRealtime()
                     val participants = onlineHost.currentParticipants()
                     val changed =
@@ -5103,7 +5130,11 @@ class MusicService :
                 ?: return
         ioScope.launch(SilentHandler) {
             if (togetherOnlineHost !== onlineHost) return@launch
-            val state = buildTogetherRoomState(sessionId = hosting.sessionId, hostId = togetherHostId)
+            // The seat is this phone's own participant id, not the placeholder a party this
+            // phone started uses. A phone that was handed the party used to publish the
+            // placeholder as hostId while every roster it received had its real id, so the
+            // count and the rows disagreed and the new host showed only itself.
+            val state = buildTogetherRoomState(sessionId = hosting.sessionId, hostId = currentHostId())
             onlineHost.broadcastRoomState(state)
             val currentSettings = onlineHost.currentSettings()
             togetherSessionState.value =
@@ -5119,6 +5150,18 @@ class MusicService :
                 )
         }
     }
+
+    /**
+     * This phone's own place in the party, as every frame about it should name it.
+     *
+     * A party this phone started is published under the placeholder id the older host code
+     * used, and the relay maps that to the real one. A party this phone was *handed* has no
+     * such mapping: the relay seated it under the id it was welcomed with. Publishing the
+     * placeholder there named a host that no roster contained, which is why the promoted
+     * phone counted one phone - itself - while the phone it took over from counted two.
+     */
+    private fun currentHostId(): String =
+        togetherSelfParticipantId?.trim()?.takeIf { it.isNotBlank() } ?: togetherHostId
 
     /**
      * Publishes the room state with the roster attached, so every device can resolve the
