@@ -55,6 +55,14 @@ data class MusicTogetherPreferences(
 data class MusicTogetherSnapshot(
     val preferences: MusicTogetherPreferences,
     val sessionState: TogetherSessionState,
+    /**
+     * Guests the host phone is holding for approval.
+     *
+     * Carried here rather than fished out of the participant list because that list is
+     * rebuilt on the socket thread: the request was being lost between the relay sending it
+     * and the screen reading it, so the host never saw anyone to approve.
+     */
+    val pendingApprovals: List<TogetherParticipant> = emptyList(),
 )
 
 @Singleton
@@ -86,6 +94,12 @@ class MusicTogetherRepository
         val sessionState: Flow<TogetherSessionState> =
             serviceFlow.flatMapLatest { service ->
                 service?.togetherSessionState ?: flowOf(TogetherSessionState.Idle)
+            }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val pendingApprovals: Flow<List<TogetherParticipant>> =
+            serviceFlow.flatMapLatest { service ->
+                service?.togetherPendingApprovals ?: flowOf(emptyList())
             }
 
         fun attachService(service: MusicService?) {

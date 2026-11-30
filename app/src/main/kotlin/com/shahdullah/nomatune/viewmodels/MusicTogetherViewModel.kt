@@ -82,6 +82,18 @@ data class MusicTogetherUiModel(
     val join: MusicTogetherJoinUiModel,
     val participants: MusicTogetherParticipantUiModels,
     val activityLog: MusicTogetherActivityLogUiModels,
+    /**
+     * Guests waiting for this phone to let them in. Rendered as an Approve / Reject row at
+     * the top of the party, because a request that only lived in the participant list could
+     * be missed and the host saw the guest playing music with nothing to tap.
+     */
+    val pendingApprovals: List<MusicTogetherPendingApprovalUiModel> = emptyList(),
+)
+
+@Immutable
+data class MusicTogetherPendingApprovalUiModel(
+    val id: String,
+    val name: String,
 )
 
 @Immutable
@@ -837,6 +849,10 @@ class MusicTogetherViewModel
                 join = join,
                 participants = participantModels,
                 activityLog = log,
+                pendingApprovals =
+                    pendingApprovals
+                        .filter { it.id != selfParticipantId }
+                        .map { MusicTogetherPendingApprovalUiModel(id = it.id, name = it.name) },
             )
         }
 

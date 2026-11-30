@@ -27,6 +27,9 @@ import io.ktor.websocket.send
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -102,7 +105,8 @@ class TogetherOnlineHost(
         var pending: Boolean,
     )
 
-    private val guests = LinkedHashMap<String, Guest>()
+    // Concurrent on purpose: the socket thread writes it while the service reads it.
+    private val guests = java.util.concurrent.ConcurrentHashMap<String, Guest>()
 
     @Volatile
     private var lastParticipants: List<TogetherParticipant> = emptyList()
@@ -133,6 +137,40 @@ class TogetherOnlineHost(
     /** The relay's uptime minus this phone's, so guests can read our stamps. */
     fun clockOffsetMs(): Long = clock.snapshot().estimatedOffsetMs
 
+    /**
+     * Guests the relay is holding for this phone to approve, newest last.
+     *
+     * Kept as its own state, not read out of [guests] or [lastParticipants]: those are
+     * rebuilt on the socket thread, and the screen reads them from another thread. A request
+     * written there could be missed entirely or read as an ordinary connected guest, which is
+     * exactly what showed the guest playing music on the host phone with no Approve button
+     * anywhere. A StateFlow is safe to read from any thread and always delivers the newest
+     * value.
+     */
+    private val pendingApprovals = MutableStateFlow<List<TogetherParticipant>>(emptyList())
+    val pendingRequests: StateFlow<List<TogetherParticipant>> = pendingApprovals.asStateFlow()
+
+    /** Recomputes the waiting list from the live guest map. Socket-thread only. */
+    private fun publishPendingApprovals() {
+        pendingApprovals.value =
+            synchronized(pendingLock) {
+                guests.values
+                    .filter { it.pending }
+                    .sortedBy { it.name.lowercase() }
+                    .map {
+                        TogetherParticipant(
+                            id = it.participantId,
+                            name = it.name,
+                            isHost = false,
+                            isPending = true,
+                            isConnected = true,
+                        )
+                    }
+            }
+    }
+
+    private val pendingLock = Any()
+
     /** Every name this device has seen, id to name. */
     private val roster = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -144,6 +182,7 @@ class TogetherOnlineHost(
         hostParticipantId = null
         guests.clear()
         lastParticipants = emptyList()
+        pendingApprovals.value = emptyList()
 
         val trimmed = wsUrl.trim()
         val urls = listOfNotNull(trimmed, alternateWebSocketSchemeOrNull(trimmed)).distinct()
@@ -301,6 +340,7 @@ class TogetherOnlineHost(
         hostParticipantId = null
         guests.clear()
         lastParticipants = emptyList()
+        pendingApprovals.value = emptyList()
     }
 
     fun currentParticipants(): List<TogetherParticipant> = lastParticipants
@@ -521,6 +561,7 @@ class TogetherOnlineHost(
                                             pending = true,
                                         )
                                     rebuildParticipantsSnapshot()
+                                    publishPendingApprovals()
                                     onEvent?.invoke(TogetherServerEvent.JoinRequested(participant))
                                 }
                             }
@@ -556,6 +597,7 @@ class TogetherOnlineHost(
                                             pending = false,
                                         )
                                     rebuildParticipantsSnapshot()
+                                    publishPendingApprovals()
                                     onEvent?.invoke(
                                         TogetherServerEvent.ParticipantJoined(
                                             participant = participant,
@@ -621,6 +663,7 @@ class TogetherOnlineHost(
                                         }
                                     }
                                     rebuildParticipantsSnapshot()
+                                    publishPendingApprovals()
                                     onEvent?.invoke(TogetherServerEvent.RosterUpdated)
                                 }
                             }
@@ -636,6 +679,7 @@ class TogetherOnlineHost(
                                     val gone = guests.remove(message.participantId)
                                     gone?.name?.let { name -> roster[message.participantId] = name }
                                     rebuildParticipantsSnapshot()
+                                    publishPendingApprovals()
                                     onEvent?.invoke(TogetherServerEvent.ParticipantLeft(message.participantId, message.reason))
                                 }
                             }

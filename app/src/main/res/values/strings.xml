@@ -191,6 +191,8 @@
     <string name="together_role_host">Host</string>
     <string name="together_role_guest">Guest</string>
     <string name="together_pending_approval">Pending approval</string>
+    <string name="together_waiting_approval_requests">Waiting to join</string>
+    <string name="together_waiting_approval_requests_body">Approve or reject each phone below. They cannot play, queue or see the party until you do.</string>
     <string name="together_waiting_approval">Waiting Approval</string>
     <string name="together_host_left_session">Host Leaved Sessions</string>
     <string name="together_kick">Kick</string>

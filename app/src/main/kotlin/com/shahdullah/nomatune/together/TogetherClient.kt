@@ -615,8 +615,13 @@ class TogetherClient(
                                         code = message.code,
                                         // The relay tags the message it sends a socket it is
                                         // about to close, so the phone can stop instead of
-                                        // reconnecting into a refusal.
-                                        removed = message.code == "kick" || message.code == "ban",
+                                        // reconnecting into a refusal. "removed" is the tag it
+                                        // sends the second time: a phone that was kicked and
+                                        // reconnected anyway used to read that as a plain
+                                        // error and try again, for ever, which is what put a
+                                        // stream of reconnects behind the host's "he joined"
+                                        // line a moment after the kick.
+                                        removed = message.code == "kick" || message.code == "ban" || message.code == "removed",
                                     ),
                                 )
                             }

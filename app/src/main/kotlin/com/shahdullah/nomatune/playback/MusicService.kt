@@ -242,6 +242,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -3761,6 +3763,7 @@ class MusicService :
             }
 
             togetherOnlineHost = onlineHost
+            observePendingApprovals(onlineHost)
 
             scope.launch(SilentHandler) {
                 togetherSessionState.value =
@@ -4548,6 +4551,7 @@ class MusicService :
                 }
             }
             togetherOnlineHost = onlineHost
+            observePendingApprovals(onlineHost)
             togetherIsOnlineSession = true
             // This phone is the host now: if it drops, it has to come back with the host key.
             // The listener keys it used a moment ago are the ones the relay already replaced,
@@ -4648,6 +4652,9 @@ class MusicService :
         ioScope.launch(SilentHandler) {
             server?.approveParticipant(participantId, approved)
             onlineHost?.approveParticipant(participantId, approved)
+            // The row goes the moment the host answers; the relay's answer refreshes the
+            // list again from the source, so a missed frame corrects itself.
+            _togetherPendingApprovals.value = _togetherPendingApprovals.value.filterNot { it.id == participantId }
         }
     }
 
@@ -5425,6 +5432,29 @@ class MusicService :
     private var togetherWasRemoved: Boolean = false
 
     /**
+     * Guests waiting for this phone's approval.
+     *
+     * Fed by the host connection's own StateFlow instead of the participant list, because the
+     * participant list is rebuilt on the socket thread and a request written there could be
+     * lost before the screen read it - which is why a guest sat on "waiting for approval"
+     * while the host saw an ordinary, happily playing guest and no Approve button.
+     */
+    private val _togetherPendingApprovals = MutableStateFlow<List<com.shahdullah.nomatune.together.TogetherParticipant>>(emptyList())
+    val togetherPendingApprovals: StateFlow<List<com.shahdullah.nomatune.together.TogetherParticipant>> =
+        _togetherPendingApprovals.asStateFlow()
+    private var togetherPendingApprovalsJob: Job? = null
+
+    private fun observePendingApprovals(host: com.shahdullah.nomatune.together.TogetherOnlineHost) {
+        togetherPendingApprovalsJob?.cancel()
+        togetherPendingApprovalsJob =
+            ioScope.launch(SilentHandler) {
+                host.pendingRequests.collect { waiting ->
+                    if (togetherOnlineHost === host) _togetherPendingApprovals.value = waiting
+                }
+            }
+    }
+
+    /**
      * Reconnects to the party after an unexpected drop.
      *
      * A phone that slept, switched network or lost signal for a moment used to be thrown out
@@ -5516,6 +5546,7 @@ class MusicService :
             togetherOnlineHost?.disconnect()
         } catch (_: Exception) {}
         togetherOnlineHost = null
+        _togetherPendingApprovals.value = emptyList()
 
         try {
             togetherServer?.stop()

@@ -176,6 +176,7 @@ import com.shahdullah.nomatune.viewmodels.MusicTogetherActivityLogUiModels
 import com.shahdullah.nomatune.viewmodels.MusicTogetherDialogUiState
 import com.shahdullah.nomatune.viewmodels.MusicTogetherEffect
 import com.shahdullah.nomatune.viewmodels.MusicTogetherHostUiModel
+import com.shahdullah.nomatune.viewmodels.MusicTogetherPendingApprovalUiModel
 import com.shahdullah.nomatune.viewmodels.MusicTogetherJoinUiModel
 import com.shahdullah.nomatune.viewmodels.MusicTogetherParticipantUiModel
 import com.shahdullah.nomatune.viewmodels.MusicTogetherPhase
@@ -478,6 +479,31 @@ private fun LazyListScope.roomSection(
     enteringActivityId: Long?,
 ) {
     val participants = model.participants
+    // A guest asking to join is not a member yet. Shown first, on its own, with the two
+    // buttons that answer it, so the host cannot miss it: previously the request existed
+    // only as a row inside the participant list and the host saw the guest already playing.
+    if (model.pendingApprovals.isNotEmpty()) {
+        item(key = "approval_header", contentType = "section_header") {
+            SectionHeader(
+                iconResId = R.drawable.lock,
+                title = stringResource(R.string.together_waiting_approval_requests),
+                subtitle = stringResource(R.string.together_waiting_approval_requests_body),
+                glyphShape = MaterialShapes.Clover4Leaf,
+                modifier = itemMotion(),
+            )
+        }
+        items(
+            count = model.pendingApprovals.size,
+            key = { index -> "approval:${model.pendingApprovals[index].id}" },
+            contentType = { "approval" },
+        ) { index ->
+            PendingApprovalRow(
+                request = model.pendingApprovals[index],
+                viewModel = viewModel,
+                modifier = itemMotion().padding(top = if (index == 0) 0.dp else TogetherSpacing.segmentGap),
+            )
+        }
+    }
     if (!participants.isEmpty || showEmptyStates) {
         item(key = "listeners_header", contentType = "section_header") {
             SectionHeader(
@@ -2380,6 +2406,55 @@ private fun CountBadge(text: String) {
             maxLines = 1,
             modifier = Modifier.padding(horizontal = TogetherSpacing.sm, vertical = 6.dp),
         )
+    }
+}
+
+@Composable
+private fun PendingApprovalRow(
+    request: MusicTogetherPendingApprovalUiModel,
+    viewModel: MusicTogetherViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.tertiaryContainer,
+        contentColor = colors.onTertiaryContainer,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .heightIn(min = 72.dp)
+                    .padding(horizontal = TogetherSpacing.md, vertical = TogetherSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TogetherSpacing.sm),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = request.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.together_pending_approval),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            FilledTonalIconButton(onClick = { viewModel.approveParticipant(request.id) }) {
+                Icon(
+                    painter = painterResource(R.drawable.check),
+                    contentDescription = stringResource(R.string.together_approve),
+                )
+            }
+            IconButton(onClick = { viewModel.rejectParticipant(request.id) }) {
+                Icon(
+                    painter = painterResource(R.drawable.close),
+                    contentDescription = stringResource(R.string.together_reject),
+                )
+            }
+        }
     }
 }
 

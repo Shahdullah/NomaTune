@@ -33,10 +33,15 @@ class ObserveMusicTogetherStateUseCase
         private val repository: MusicTogetherRepository,
     ) {
         operator fun invoke(): Flow<MusicTogetherSnapshot> =
-            combine(repository.preferences, repository.sessionState) { preferences, sessionState ->
+            combine(
+                repository.preferences,
+                repository.sessionState,
+                repository.pendingApprovals,
+            ) { preferences, sessionState, pendingApprovals ->
                 MusicTogetherSnapshot(
                     preferences = preferences,
                     sessionState = sessionState,
+                    pendingApprovals = pendingApprovals,
                 )
             }
     }
