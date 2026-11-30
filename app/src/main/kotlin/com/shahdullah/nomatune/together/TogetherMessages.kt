@@ -173,6 +173,8 @@ data class ParticipantLeft(
     val sessionId: String,
     val participantId: String,
     val reason: String? = null,
+    /** The room as the relay now sees it. The authority on who is still in the party. */
+    val participants: List<TogetherParticipant> = emptyList(),
 ) : TogetherMessage
 
 @Serializable
@@ -209,6 +211,8 @@ data class KickParticipant(
     val sessionId: String,
     val participantId: String,
     val reason: String? = null,
+    /** The room as the relay now sees it: who is left after the refusal. */
+    val participants: List<TogetherParticipant> = emptyList(),
 ) : TogetherMessage
 
 @Serializable
@@ -218,6 +222,8 @@ data class BanParticipant(
     val sessionId: String,
     val participantId: String,
     val reason: String? = null,
+    /** The room as the relay now sees it: who is left after the refusal. */
+    val participants: List<TogetherParticipant> = emptyList(),
 ) : TogetherMessage
 
 @Serializable

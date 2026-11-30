@@ -497,6 +497,41 @@ class TogetherOnlineHost(
         }
     }
 
+    /**
+     * Makes the party list exactly what the relay says it is.
+     *
+     * The host's own memory is not the authority: this phone used to keep a departed guest in
+     * its list because a row it had remembered was never taken away, and the state it then
+     * published put that guest back on every other phone too. A frame that names the room -
+     * a departure, a refusal, a join - is applied here in full, whoever is missing is gone.
+     */
+    private fun applyRelayRoster(participants: List<TogetherParticipant>) {
+        if (participants.isEmpty()) return
+        val here = participants.filter { it.isConnected && !it.isPending }
+        val hereIds = here.map { it.id }.toSet()
+        // Anyone the relay does not list as present is no longer in the party.
+        guests.keys.toList().forEach { id ->
+            if (id !in hereIds && id != hostId) {
+                guests[id]?.name?.let { name -> roster.putIfAbsent(id, name) }
+                guests.remove(id)
+            }
+        }
+        here.forEach { participant ->
+            if (participant.id == hostId) return@forEach
+            val known = guests[participant.id]
+            guests[participant.id] =
+                Guest(
+                    participantId = participant.id,
+                    clientId = known?.clientId ?: "",
+                    name = participant.name,
+                    pending = false,
+                )
+        }
+        rebuildParticipantsSnapshot()
+        publishPendingApprovals()
+        onEvent?.invoke(TogetherServerEvent.RosterUpdated)
+    }
+
     private fun rebuildParticipantsSnapshot() {
         // Names of everyone this device has seen. guests only holds the live ones, so a
         // name looked up after someone left used to vanish and the log fell back to the
@@ -623,6 +658,7 @@ class TogetherOnlineHost(
                                             name = participant.name,
                                             pending = false,
                                         )
+                                    applyRelayRoster(message.participants)
                                     rebuildParticipantsSnapshot()
                                     publishPendingApprovals()
                                     onEvent?.invoke(
@@ -662,54 +698,23 @@ class TogetherOnlineHost(
                             }
 
                             is RoomSummaryMessage -> {
-                                if (message.sessionId == sessionId) {
-                                    // The relay just corrected the roster. Anyone it no
-                                    // longer lists is gone, and anyone it lists is here.
-                                    val live = message.participants.filter { it.isConnected }
-                                    val liveIds = live.map { it.id }.toSet()
-                                    // A roster that names nobody is not a party of one: the host
-                                    // itself is always connected, so a summary with no live rows
-                                    // came from a relay state older than the socket (a guest who
-                                    // had just rejoined). Dropping the list on it emptied the
-                                    // party and showed "0 connected" beside a connected guest.
-                                    if (live.isNotEmpty()) {
-                                        guests.keys.toList().forEach { id ->
-                                            if (id !in liveIds) guests.remove(id)
-                                        }
-                                    }
-                                    // Only the participants the relay says are connected may be
-                                    // added back. The roster also remembers people who left, so
-                                    // re-adding every listed row put the guest the relay had just
-                                    // marked disconnected straight back in the host's list - the
-                                    // host kept showing him while his own phone already said he
-                                    // was removed.
-                                    live.forEach { participant ->
-                                        if (participant.id !in guests.keys && participant.id != hostId) {
-                                            guests[participant.id] =
-                                                Guest(
-                                                    participantId = participant.id,
-                                                    clientId = "",
-                                                    name = participant.name,
-                                                    pending = participant.isPending,
-                                                )
-                                        }
-                                    }
-                                    rebuildParticipantsSnapshot()
-                                    publishPendingApprovals()
-                                    onEvent?.invoke(TogetherServerEvent.RosterUpdated)
-                                }
+                                // The relay's own picture of the party, applied in full. This
+                                // used to re-add every listed row and refuse to ever drop one,
+                                // which is how a guest who had left stayed in the host's list
+                                // for the rest of the session and came back in every publish.
+                                applyRelayRoster(message.participants)
                             }
 
                             is ParticipantLeft -> {
                                 if (message.sessionId == sessionId) {
                                     // Keep the name: the activity log names who left, and the
                                     // guest is gone from the live list by the time it is drawn.
-                                    // The published state is what the log is diffed against, so
-                                    // a row dropped from here without a publish came back from
-                                    // the older state a moment later - "left", then "joined"
-                                    // again for a phone that never returned.
                                     val gone = guests.remove(message.participantId)
                                     gone?.name?.let { name -> roster[message.participantId] = name }
+                                    // The relay sends the room as it stands with the departure.
+                                    // Taking it as the truth is what stops this phone from
+                                    // publishing the guest back a moment later.
+                                    applyRelayRoster(message.participants)
                                     rebuildParticipantsSnapshot()
                                     publishPendingApprovals()
                                     onEvent?.invoke(TogetherServerEvent.ParticipantLeft(message.participantId, message.reason))
@@ -727,6 +732,14 @@ class TogetherOnlineHost(
                             is ServerError -> {
                                 onEvent?.invoke(TogetherServerEvent.Error(message.message, null))
                             }
+
+                            // The relay's answer to a kick or a ban carries the room as it
+                            // now stands. This phone asked for it, so without this the guest
+                            // it just removed sat in its own list until something else
+                            // happened to refresh it.
+                            is KickParticipant -> applyRelayRoster(message.participants)
+
+                            is BanParticipant -> applyRelayRoster(message.participants)
 
                             else -> Unit
                         }
