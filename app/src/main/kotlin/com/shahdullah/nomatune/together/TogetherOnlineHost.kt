@@ -364,16 +364,6 @@ class TogetherOnlineHost(
         pendingApprovals.value = emptyList()
     }
 
-    /**
-     * True when the relay closed this socket because another connection for the same device
-     * introduced itself - which is what a transfer does to the phone that lost the party.
-     */
-    private fun wasReplacedByNewerConnection(reason: CloseReason?): Boolean {
-        val code = reason?.code?.toInt()
-        val text = reason?.message.orEmpty()
-        return code == 4004 || text.contains("Replaced", ignoreCase = true)
-    }
-
     private var listenerJob: Job? = null
 
     @Volatile
@@ -622,23 +612,15 @@ class TogetherOnlineHost(
         }
     }
 
-    /** The close frame the relay sent, or null when the socket ended without one. */
-    private suspend fun relayCloseReason(ws: WebSocketSession): CloseReason? =
-        runCatching<CloseReason?> { ws.closeReason.await() }.getOrNull()
-
     private suspend fun runLoop(ws: WebSocketSession, wsUrl: String) {
         loopJob =
             scope.launch {
-                var closeReason: CloseReason? = null
                 try {
                     while (true) {
                         val frame =
                             try {
                                 ws.incoming.receive()
                             } catch (_: ClosedReceiveChannelException) {
-                                // The relay's close frame is how a replacement close from a
-                                // transfer is told apart from a dropped link.
-                                closeReason = relayCloseReason(ws)
                                 break
                             }
 
@@ -849,17 +831,9 @@ class TogetherOnlineHost(
                         // newer connection may already have replaced it.
                         val stored = this@TogetherOnlineHost.session
                         if (stored === ws) this@TogetherOnlineHost.session = null
-                        // A close the relay makes because a newer connection replaced this one
-                        // is not a failure to report. Every other close is a real drop, which
-                        // the caller retries.
-                        if (!wasReplacedByNewerConnection(closeReason)) {
-                            onEvent?.invoke(
-                                TogetherServerEvent.Error(
-                                    closeReason?.message?.takeIf { it.isNotBlank() } ?: "Disconnected",
-                                    null,
-                                ),
-                            )
-                        }
+                        // The caller decides what a close means: a host reopens the party, a
+                        // guest rejoins with the key it holds.
+                        onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
                     }
                 }
             }
