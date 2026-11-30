@@ -3686,11 +3686,14 @@ class MusicService :
         maxMembers: Int = 10,
     ) {
         ensureScopesActive()
+        // Hosting a new party: nothing that came before it is still being left.
+        togetherLeavingOnPurpose = false
         scope.launch(SilentHandler) {
             togetherSessionState.value = com.shahdullah.nomatune.together.TogetherSessionState.Idle
         }
 
         ioScope.launch(SilentHandler) {
+            togetherLeavingOnPurpose = false  // whatever happened before, this is a fresh join
             stopTogetherInternal()
             togetherIsOnlineSession = true
 
@@ -4459,13 +4462,23 @@ class MusicService :
 
     fun leaveTogether() {
         ensureScopesActive()
+        // Everything that happens while this is set is this phone's own doing: the socket
+        // closing, the leave frame, the teardown. None of it is a connection failure to report
+        // or a reason to open anything again.
+        togetherLeavingOnPurpose = true
         scope.launch(SilentHandler) {
             togetherSessionState.value = com.shahdullah.nomatune.together.TogetherSessionState.Idle
         }
         // Leaving has to drop the host connection this phone may be holding, otherwise the
         // "was this phone handed the party?" check keeps saying yes and the next join is
         // ignored.
-        ioScope.launch(SilentHandler) { stopTogetherInternal() }
+        ioScope.launch(SilentHandler) {
+            try {
+                stopTogetherInternal()
+            } finally {
+                togetherLeavingOnPurpose = false
+            }
+        }
     }
 
 
@@ -4807,53 +4820,33 @@ class MusicService :
             }
 
             is com.shahdullah.nomatune.together.TogetherServerEvent.HostTransferred -> {
-                // This device handed the party over. Its own socket stays open - the relay
-                // only swapped the two phones' roles - so it stops acting as the host and
-                // keeps listening on the same connection. It does not leave the party, and it
-                // is not left with a dead session and a "Network unavailable" toast.
+                // Only a phone that was hosting hands anything over. Everyone else hears the
+                // same notice on their guest connection and must ignore it: acting on it here
+                // dropped a guest out of its own party.
+                if (togetherSessionState.value !is com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline) {
+                    return
+                }
+                // This device handed the party over and now comes back as an ordinary guest.
+                //
+                // It cannot keep the socket it has: on this relay a transfer gives the new host
+                // a private key and leaves the old host's socket with no guest client behind
+                // it, so nothing this phone sends would be accepted - which is exactly the
+                // "connection to the party dropped" that appeared when it pressed play.
                 val hosting =
                     togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
-                togetherBroadcastJob?.cancel()
-                togetherBroadcastJob = null
                 val selfId = togetherSelfParticipantId
                 val sessionId = hosting?.sessionId
-                // Keep following the party. The relay swapped the roles on the socket that is
-                // already open, so this connection now carries what the new host publishes;
-                // closing it here is what stopped the music on this phone and showed the other
-                // one "connection to the party dropped".
-                val demotedHost = togetherOnlineHost
-                val guestKeyNow = event.guestKey?.trim()?.takeIf { it.isNotBlank() }
-                // The key is set before anything can drop, so a reconnect in that window uses
-                // the key this phone holds now rather than the one the relay just retired.
-                if (guestKeyNow != null && sessionId != null) {
-                    val url =
-                        com.shahdullah.nomatune.together.TogetherOnlineEndpoint.withSessionKey(
-                            url =
-                                com.shahdullah.nomatune.together.TogetherOnlineEndpoint.onlineWebSocketUrlOrNull(
-                                    rawWsUrl = "/v1/together/ws?sid=$sessionId",
-                                    baseUrl = togetherOnlineBaseUrl.orEmpty(),
-                                ).orEmpty(),
-                            sessionKey = guestKeyNow,
-                        )
-                    if (url.isNotBlank()) {
-                        togetherHostRejoinWanted = null
-                        togetherGuestRejoinWanted = url to guestKeyNow
-                        togetherRejoin = {
-                            togetherClient?.connect(
-                                wsUrl = url,
-                                sessionId = sessionId,
-                                sessionKey = guestKeyNow,
-                                displayName = togetherSelfDisplayName ?: "",
-                            )
-                        }
-                    }
-                }
-                if (demotedHost != null && sessionId != null) {
-                    demotedHost.detachAsListener { state ->
-                        ioScope.launch(SilentHandler) { applyRemoteRoomState(state) }
-                    }
-                }
-                togetherHostReconnectAttempts = 0
+                // Read before anything is torn down: a rejoin with no name is a different
+                // device to the relay, which then lets it in as "Guest" instead of recognising
+                // the phone that was already here.
+                val displayName =
+                    togetherSelfDisplayName
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.together_role_guest)
+                val rejoinCode = hosting?.code
+                togetherBroadcastJob?.cancel()
+                togetherBroadcastJob = null
                 if (sessionId != null) {
                     togetherSessionState.value =
                         com.shahdullah.nomatune.together.TogetherSessionState.Joined(
@@ -4861,7 +4854,7 @@ class MusicService :
                             sessionId = sessionId,
                             selfParticipantId = selfId.orEmpty(),
                             roomState =
-                                hosting.roomState?.copy(
+                                hosting?.roomState?.copy(
                                     hostId = event.hostId,
                                     participants =
                                         hosting.roomState.participants.map { participant ->
@@ -4870,23 +4863,17 @@ class MusicService :
                                 ) ?: com.shahdullah.nomatune.together.TogetherRoomState(
                                     sessionId = sessionId,
                                     hostId = event.hostId,
-                                    settings = hosting.settings,
+                                    settings = hosting?.settings
+                                        ?: com.shahdullah.nomatune.together.TogetherRoomSettings(),
                                 ),
                         )
                 }
                 showTogetherNotice(getString(R.string.together_host_changed), key = "HOST_CHANGED")
-                // The old host keeps a HOST socket and has no guest client, so every guest action
-                // (play, skip, add) hit "connection lost" and it never followed the new host.
-                // Drop the host socket and join the same party again as an ordinary guest.
-                val rejoinCode = hosting?.code
                 if (rejoinCode != null) {
-                    val rejoinName = togetherSelfDisplayName.orEmpty()
                     ioScope.launch(SilentHandler) {
+                        // Let the notice land and the new host publish once first.
                         kotlinx.coroutines.delay(500)
-                        joinTogetherOnline(
-                            code = rejoinCode,
-                            displayName = rejoinName.ifBlank { getString(R.string.together_role_guest) },
-                        )
+                        joinTogetherOnline(code = rejoinCode, displayName = displayName)
                     }
                 }
             }
@@ -4913,6 +4900,11 @@ class MusicService :
             }
 
             is com.shahdullah.nomatune.together.TogetherServerEvent.Error -> {
+                // A phone that has already left, or was refused, is not having a connection
+                // problem. Letting one through here put a red error on the way out of a party
+                // the user had just left - and, worse, the teardown below is what closed a
+                // brand-new guest connection the moment it was opened.
+                if (togetherLeavingOnPurpose || togetherWasRemoved) return
                 val current = togetherSessionState.value
                 if (current is com.shahdullah.nomatune.together.TogetherSessionState.Idle) return
                 // A host whose socket dropped is not a party that ended: the room is still on
@@ -4921,6 +4913,10 @@ class MusicService :
                 // it is what the phone that lost the party did, which the other phone showed
                 // as "connection to the party dropped".
                 val hosting = current as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                // A phone that is only a guest in the party must not open a host socket
+                // again: after a transfer it is no longer the host, and a guest connection
+                // that keeps being "recovered" as a host is how the room filled with
+                // connections for devices that had already left.
                 if (hosting != null && togetherOnlineHost != null && !togetherWasRemoved) {
                     reconnectOnlineHostSoon()
                     return
@@ -5076,10 +5072,16 @@ class MusicService :
         togetherRoster[participant.id] = participant.name
         val index = togetherGuestBook.indexOfFirst { it.id == participant.id }
         if (index >= 0) {
-            // Never downgrade a live row: a roster that arrives a beat late must not mark the
-            // person who is here as gone, or the log reads "left" and "joined" again.
-            val known = togetherGuestBook[index]
-            togetherGuestBook[index] = participant.copy(isConnected = known.isConnected || participant.isConnected)
+            // The relay's word is final, in both directions.
+            //
+            // This used to refuse to ever downgrade a row, which is what brought a departed
+            // guest back: the relay said he was gone, this kept him connected, and the host
+            // phone published its own stale idea of the room back to everyone - the "left the
+            // room" line appearing, the name vanishing for a second, and then the very same
+            // guest sitting in the list again with the music still playing for him. A row is
+            // only worth keeping because the log has to name people after they leave; that
+            // does not require pretending they are still here.
+            togetherGuestBook[index] = participant
         } else {
             togetherGuestBook += participant
         }
@@ -5477,6 +5479,15 @@ class MusicService :
      */
     private var togetherIgnoreOwnDisconnect = false
 
+    /**
+     * True from the moment this phone starts leaving until it is out.
+     *
+     * A close this app asked for is not a failure, and the teardown that follows a reported
+     * failure is what used to kill the next connection as it was being made.
+     */
+    @Volatile
+    private var togetherLeavingOnPurpose: Boolean = false
+
     /** How many times the host socket has been reopened after a drop, reset when it is back. */
     private var togetherHostReconnectAttempts: Int = 0
     private var togetherRejoin: (suspend () -> Unit)? = null
@@ -5515,14 +5526,6 @@ class MusicService :
             }
     }
 
-    /**
-     * Reconnects to the party after an unexpected drop.
-     *
-     * A phone that slept, switched network or lost signal for a moment used to be thrown out
-     * of the party, and the activity log showed a connection error for something the user
-     * never did. Rejoining is cheap: the same session and key are reused, so the party sees
-     * the same device come back rather than a new participant.
-     */
     /**
      * Reconnects a host socket that dropped, keeping the party alive.
      *
@@ -5564,6 +5567,14 @@ class MusicService :
         }
     }
 
+    /**
+     * Reconnects to the party after an unexpected drop.
+     *
+     * A phone that slept, switched network or lost signal for a moment used to be thrown out
+     * of the party, and the activity log showed a connection error for something the user
+     * never did. Rejoining is cheap: the same session and key are reused, so the party sees
+     * the same device come back rather than a new participant.
+     */
     private fun reconnectTogetherSoon() {
         val rejoin = togetherRejoin ?: return
         if (togetherReconnectAttempts >= 5) {
@@ -5646,9 +5657,6 @@ class MusicService :
         togetherClient = null
 
         try {
-            // Stop following first: a phone demoted by a transfer keeps listening on its
-            // socket, and that listener would otherwise outlive the party.
-            togetherOnlineHost?.stopListening()
             togetherOnlineHost?.disconnect()
         } catch (_: Exception) {}
         togetherOnlineHost = null

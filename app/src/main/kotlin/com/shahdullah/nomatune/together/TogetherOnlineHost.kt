@@ -351,9 +351,6 @@ class TogetherOnlineHost(
         heartbeatJob = null
         loopJob?.cancel()
         loopJob = null
-        listenerEndedOnPurpose = true
-        listenerJob?.cancel()
-        listenerJob = null
         // No waiting here: this is called from the very coroutine that owns the loop, and
         // joining a job from its own frame is how a disconnect used to hang.
         runCatching { session?.close(CloseReason(CloseReason.Codes.NORMAL, "Disconnect")) }
@@ -362,77 +359,6 @@ class TogetherOnlineHost(
         guests.clear()
         lastParticipants = emptyList()
         pendingApprovals.value = emptyList()
-    }
-
-    private var listenerJob: Job? = null
-
-    @Volatile
-    private var listenerEndedOnPurpose = false
-
-    /**
-     * Stops being the host but keeps the connection, and follows the party from now on.
-     *
-     * The socket is handed over rather than closed: the relay swapped the roles on the very
-     * socket that is already open, so the same connection now carries what the new host
-     * publishes. Without this the demoted phone sat on an idle socket - nothing arrived,
-     * playback stopped, and the other phone read that as the party dropping.
-     */
-    fun detachAsListener(onState: (TogetherRoomState) -> Unit) {
-        closingOnPurpose = true
-        listenerEndedOnPurpose = false
-        // No longer the host: nothing about publishing or approving belongs to this phone.
-        hostParticipantId = null
-        guests.clear()
-        lastParticipants = emptyList()
-        pendingApprovals.value = emptyList()
-        loopJob?.cancel()
-        loopJob = null
-        val live = session
-        if (live == null) {
-            onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
-            return
-        }
-        listenerJob?.cancel()
-        listenerJob =
-            scope.launch {
-                try {
-                    while (true) {
-                        val frame =
-                            try {
-                                live.incoming.receive()
-                            } catch (_: ClosedReceiveChannelException) {
-                                break
-                            }
-                        val text = (frame as? Frame.Text)?.readText() ?: continue
-                        val message =
-                            runCatching { TogetherJson.json.decodeFromString(TogetherMessage.serializer(), text) }
-                                .getOrNull() ?: continue
-                        when (message) {
-                            is RoomStateMessage -> if (message.state.sessionId == sessionId) onState(message.state)
-                            is RoomSummaryMessage,
-                            is HostTransferred,
-                            -> Unit
-                            else -> Unit
-                        }
-                    }
-                } catch (t: kotlinx.coroutines.CancellationException) {
-                    throw t
-                } catch (_: Throwable) {
-                    // Falls through to the notice below: the party is still this phone's to
-                    // follow, so the caller is told and it reconnects.
-                } finally {
-                    // Only a listener that stopped on its own is a drop. One the caller
-                    // cancelled is the caller's own business and must not be reported back.
-                    if (!listenerEndedOnPurpose) onEvent?.invoke(TogetherServerEvent.Error("Disconnected", null))
-                }
-            }
-    }
-
-    /** Stops the listen-only loop that follows a transfer, on purpose. */
-    fun stopListening() {
-        listenerEndedOnPurpose = true
-        listenerJob?.cancel()
-        listenerJob = null
     }
 
     fun currentParticipants(): List<TogetherParticipant> = lastParticipants
