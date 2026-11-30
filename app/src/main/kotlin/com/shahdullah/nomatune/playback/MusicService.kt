@@ -5120,6 +5120,27 @@ class MusicService :
     }
 
     /**
+     * The rows worth putting in a published state.
+     *
+     * A published state is a snapshot this phone sends to everyone, and the relay hands it on
+     * to any phone that joins or takes the party over. Anything in it that is not really a
+     * phone in the party becomes a party member on somebody else's screen - which is how a
+     * party of two showed "3 connected" on the phone that had just given the party away: the
+     * demoted phone's list was still growing from its own memory while it republished.
+     *
+     * So: never a row for a phone that has left, never the placeholder id this app uses for
+     * its own seat in a party it started, and never a row with no name to show.
+     */
+    private fun togetherLiveParty(
+        participants: List<com.shahdullah.nomatune.together.TogetherParticipant>,
+    ): List<com.shahdullah.nomatune.together.TogetherParticipant> =
+        participants.filter { participant ->
+            participant.id.isNotBlank() &&
+                (participant.isConnected || participant.isPending) &&
+                participant.id != togetherHostId
+        }
+
+    /**
      * Publishes the current room state immediately instead of waiting for the next tick.
      * Used right after applying a guest request so the round trip is a few milliseconds.
      */
@@ -5189,30 +5210,28 @@ class MusicService :
                 sessionId = sessionId,
                 hostId = hostId,
                 settings = com.shahdullah.nomatune.together.TogetherRoomSettings(),
-                // The whole roster, not the empty live list: the state has to be able to
-                // name an actor even after that device has disconnected.
+                // Everyone in the party, plus the names this phone remembers so the log can
+                // still credit somebody who has left - as rows marked gone, never as members.
+                //
+                // Only real people: a row for a phone that has left, a row with no name, or
+                // the placeholder id this app uses for its own seat in a party it started is
+                // not a person, and publishing one puts a stranger in everybody's party list.
                 participants =
-                    // Live participants first: they are the only ones marked connected. The
-                    // guest book described below is part of it so a departure survives a
-                    // publish: the relay's own roster carries everyone who left, and a state
-                    // built from the live list alone dropped them - the log then read "left"
-                    // and "joined" for the same phone, because the older state it was diffed
-                    // against still had the row.
-                    (togetherOnlineHost?.currentParticipants().orEmpty() +
-                        togetherServer?.currentParticipants().orEmpty() + togetherGuestBook)
-                        .distinctBy { it.id }
-                        .plus(
-                            togetherRoster
-                                .filterKeys { id -> id !in ((togetherOnlineHost?.currentParticipants().orEmpty() + togetherServer?.currentParticipants().orEmpty()).map { it.id }) }
-                                .map { (id, name) ->
-                                    com.shahdullah.nomatune.together.TogetherParticipant(
-                                        id = id,
-                                        name = name,
-                                        isHost = id == hostId,
-                                        isConnected = false,
-                                    )
-                                },
-                        )
+                    (togetherLiveParty(
+                        togetherOnlineHost?.currentParticipants().orEmpty() +
+                            togetherServer?.currentParticipants().orEmpty() +
+                            togetherGuestBook,
+                    ) +
+                        togetherRoster
+                            .filterKeys { id -> id.isNotBlank() && id != togetherHostId }
+                            .map { (id, name) ->
+                                com.shahdullah.nomatune.together.TogetherParticipant(
+                                    id = id,
+                                    name = name,
+                                    isHost = id == hostId,
+                                    isConnected = false,
+                                )
+                            })
                         .distinctBy { it.id },
                 queue = tracks,
                 queueHash = queueHash,
@@ -5228,8 +5247,17 @@ class MusicService :
                 clockOffsetMs = togetherOnlineHost?.clockOffsetMs() ?: togetherClock?.snapshot()?.estimatedOffsetMs ?: 0L,
                 // Names the guest whose request produced this state, so the log on every
                 // device credits the person who acted rather than the host.
+                //
+                // The name is resolved through this phone's own roster rather than copied from
+                // the state: a host that was just handed the party sends the actor's id while
+                // its own name table is still rebuilding, and the log then credited the change
+                // to a bare id ("c0dd22 changed the song"). The id is enough - every phone has
+                // been told every name.
                 lastActorId = togetherPendingActor?.first ?: stickyActor()?.first,
-                lastActorName = togetherPendingActor?.second ?: stickyActor()?.second,
+                lastActorName =
+                    (togetherPendingActor?.first ?: stickyActor()?.first)
+                        ?.let { id -> togetherDeviceLabel(id).takeIf { it.isNotBlank() } }
+                        ?: (togetherPendingActor?.second ?: stickyActor()?.second),
             )
         }
     }
