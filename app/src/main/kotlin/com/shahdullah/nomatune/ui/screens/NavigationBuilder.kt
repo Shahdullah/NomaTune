@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.AlertDialog
@@ -32,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +51,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.shahdullah.nomatune.LocalPlayerAwareWindowInsets
 import com.shahdullah.nomatune.BuildConfig
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.constants.DarkModeKey
@@ -515,25 +512,10 @@ fun NavGraphBuilder.navigationBuilder(
             }
         )
     ) { backStackEntry ->
-        // ArchiveTune pins the login WebView to constant system-bar insets instead of the
-        // player-aware insets the rest of the app uses:
-        //
-        //     CompositionLocalProvider(
-        //         LocalPlayerAwareWindowInsets provides WindowInsets.systemBars,
-        //     ) { LoginScreen(...) }
-        //
-        // The player-aware value is recomputed whenever the mini-player, floating toolbar or
-        // bottom sheet changes, and every recomputation re-pads and re-lays-out the WebView.
-        // That relayout is what drops the WebView's painted layer and leaves the white window
-        // background showing over the top of Google's form.
-        CompositionLocalProvider(
-            LocalPlayerAwareWindowInsets provides WindowInsets.systemBars,
-        ) {
-            LoginScreen(
-                navController,
-                startUrl = backStackEntry.arguments?.getString(LOGIN_URL_ARGUMENT)?.let(Uri::decode)
-            )
-        }
+        LoginScreen(
+            navController,
+            startUrl = backStackEntry.arguments?.getString(LOGIN_URL_ARGUMENT)?.let(Uri::decode),
+        )
     }
     composable("welcome") {
         OnboardingRoute(

@@ -90,6 +90,7 @@ import com.shahdullah.nomatune.onboarding.OnboardingViewModel
 @Composable
 fun OnboardingRoute(
     onNavigateToHome: () -> Unit = {},
+    onLoginRequested: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {

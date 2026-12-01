@@ -98,6 +98,12 @@ class OnboardingViewModel
             refreshSignals.update { it + 1 }
         }
 
+        // ArchiveTune's login callbacks. NomaTune's onboarding flow has no
+        // OnboardingPageId.LOGIN and no interaction state, so there is nothing to clear.
+        fun onLoginCompleted() {}
+
+        fun onLoginDismissed() {}
+
         fun complete() {
             if (completionJob?.isActive == true) return
 

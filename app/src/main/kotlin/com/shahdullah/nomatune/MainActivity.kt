@@ -118,6 +118,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -859,9 +860,15 @@ class MainActivity : ComponentActivity() {
                 // ArchiveTune gates the UI behind onboarding and shows LoginScreen before the main
                 // scaffold. NomaTune had no such gate - login was reachable only from Settings >
                 // Account. Ported with an if/else because an early return is not allowed here.
+                // ArchiveTune creates the NavHost controller here, above the onboarding
+                // branch, and hands the SAME controller to LoginScreen. The previous port
+                // created a second throwaway NavHost inside the branch, which rebuilt the
+                // view tree underneath the login WebView on every recomposition.
+                val navController = rememberNavController()
                 val gateViewModel: OnboardingViewModel = hiltViewModel()
                 val gateState by gateViewModel.screenState.collectAsStateWithLifecycle()
                 var showGateLogin by rememberSaveable { mutableStateOf(false) }
+                val onboardingContentState = rememberSaveableStateHolder()
                 val gateShowsOnboarding =
                     when (val st = gateState) {
                         OnboardingScreenState.Loading -> true
@@ -873,23 +880,28 @@ class MainActivity : ComponentActivity() {
                 if (gateShowsOnboarding) {
                     CompositionLocalProvider(LocalAnimationsDisabled provides disableAnimations) {
                         if (showGateLogin) {
-                            // exactly as ArchiveTune hosts it: constant system-bar insets
-                            CompositionLocalProvider(
-                                LocalPlayerAwareWindowInsets provides WindowInsets.systemBars,
-                            ) {
-                                LoginScreen(
-                                    navController = rememberNavController(),
-                                    onLoginComplete = { showGateLogin = false },
-                                    onNavigateBack = { showGateLogin = false },
-                                )
-                            }
+                            // Verbatim ArchiveTune hosting: same navController, no insets
+                            // override, and the onboarding view-model owns the transition.
+                            LoginScreen(
+                                navController = navController,
+                                onLoginComplete = {
+                                    gateViewModel.onLoginCompleted()
+                                    showGateLogin = false
+                                },
+                                onNavigateBack = {
+                                    gateViewModel.onLoginDismissed()
+                                    showGateLogin = false
+                                },
+                            )
                         } else {
                             Box(modifier = Modifier.fillMaxSize()) {
-                                OnboardingRoute(
-                                    onNavigateToHome = { gateViewModel.complete() },
-                                    modifier = Modifier.fillMaxSize(),
-                                    viewModel = gateViewModel,
-                                )
+                                onboardingContentState.SaveableStateProvider("setup") {
+                                    OnboardingRoute(
+                                        viewModel = gateViewModel,
+                                        onLoginRequested = { showGateLogin = true },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                                 TextButton(
                                     onClick = { showGateLogin = true },
                                     modifier =
@@ -922,7 +934,7 @@ class MainActivity : ComponentActivity() {
                     val useRail = isTvDevice || currentWindowAdaptiveInfo().windowSizeClass
                         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
-                    val navController = rememberNavController()
+                    // reuse the controller created above, as ArchiveTune does
                     val coroutineScope = rememberCoroutineScope()
                     val homeViewModel: HomeViewModel = hiltViewModel()
                     val networkBannerViewModel: NetworkBannerViewModel = hiltViewModel()
