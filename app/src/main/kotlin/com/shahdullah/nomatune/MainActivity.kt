@@ -59,7 +59,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
@@ -99,7 +98,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -183,8 +181,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import com.shahdullah.nomatune.onboarding.OnboardingScreenState
-import com.shahdullah.nomatune.onboarding.OnboardingViewModel
 import com.shahdullah.nomatune.utils.PreferenceStore
 import com.shahdullah.nomatune.utils.isLowRamDevice
 import kotlinx.coroutines.withContext
@@ -284,8 +280,6 @@ import com.shahdullah.nomatune.ui.screens.search.OnlineSearchResultArgument
 import com.shahdullah.nomatune.ui.screens.search.OnlineSearchResultRoutePrefix
 import com.shahdullah.nomatune.ui.screens.search.decodeOnlineSearchQuery
 import com.shahdullah.nomatune.ui.screens.search.onlineSearchResultRoute
-import com.shahdullah.nomatune.ui.screens.LoginScreen
-import com.shahdullah.nomatune.ui.screens.onboarding.OnboardingRoute
 import com.shahdullah.nomatune.ui.screens.settings.DarkMode
 import com.shahdullah.nomatune.ui.screens.settings.DiscordPresenceManager
 import com.shahdullah.nomatune.ui.screens.settings.NavigationTab
@@ -857,67 +851,53 @@ class MainActivity : ComponentActivity() {
                 fontPreference = fontPreference,
                 customFontUri = customFontUri,
             ) {
-                // ArchiveTune shows the login screen before onboarding finishes. NomaTune had no
-                // such gate — login was only reachable from Settings > Account. Ported verbatim,
-                // including the constant WindowInsets.systemBars the login screen is hosted with.
-                val onboardingGateViewModel: OnboardingViewModel = hiltViewModel()
-                val onboardingGateState by onboardingGateViewModel.screenState.collectAsStateWithLifecycle()
+                // ArchiveTune gates the UI behind onboarding and shows LoginScreen before the main
+                // scaffold. NomaTune had no such gate - login was reachable only from Settings >
+                // Account. Ported with an if/else because an early return is not allowed here.
+                val gateViewModel: OnboardingViewModel = hiltViewModel()
+                val gateState by gateViewModel.screenState.collectAsStateWithLifecycle()
                 var showGateLogin by rememberSaveable { mutableStateOf(false) }
-                val gateShouldShowOnboarding =
-                    when (val state = onboardingGateState) {
+                val gateShowsOnboarding =
+                    when (val st = gateState) {
                         OnboardingScreenState.Loading -> true
                         OnboardingScreenState.Empty -> true
                         is OnboardingScreenState.Error -> true
-                        is OnboardingScreenState.Success -> state.uiState.shouldShowOnboarding
+                        is OnboardingScreenState.Success -> st.uiState.shouldShowOnboarding
                     }
 
-                if (gateShouldShowOnboarding) {
+                if (gateShowsOnboarding) {
                     CompositionLocalProvider(LocalAnimationsDisabled provides disableAnimations) {
                         if (showGateLogin) {
+                            // exactly as ArchiveTune hosts it: constant system-bar insets
                             CompositionLocalProvider(
                                 LocalPlayerAwareWindowInsets provides WindowInsets.systemBars,
                             ) {
                                 LoginScreen(
                                     navController = rememberNavController(),
-                                    onLoginComplete = {
-                                        onboardingGateViewModel.onLoginCompleted()
-                                        showGateLogin = false
-                                    },
-                                    onNavigateBack = {
-                                        showGateLogin = false
-                                    },
+                                    onLoginComplete = { showGateLogin = false },
+                                    onNavigateBack = { showGateLogin = false },
                                 )
                             }
                         } else {
-                            OnboardingRoute(
-                                onNavigateToHome = {
-                                    onboardingGateViewModel.onLoginCompleted()
-                                },
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .windowInsetsPadding(WindowInsets.systemBars),
-                                viewModel = onboardingGateViewModel,
-                            )
-                            // ArchiveTune's onboarding offers a login entry point; NomaTune's has
-                            // no such callback, so the gate surfaces it as a small action instead
-                            // of modifying the onboarding screen itself.
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .padding(bottom = 24.dp),
-                                contentAlignment = Alignment.BottomCenter,
-                            ) {
-                                TextButton(onClick = { showGateLogin = true }) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                OnboardingRoute(
+                                    onNavigateToHome = { gateViewModel.complete() },
+                                    modifier = Modifier.fillMaxSize(),
+                                    viewModel = gateViewModel,
+                                )
+                                TextButton(
+                                    onClick = { showGateLogin = true },
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 32.dp),
+                                ) {
                                     Text(stringResource(R.string.login))
                                 }
                             }
                         }
-                        return@NomaTuneTheme
                     }
-                }
-
+                } else {
                     BoxWithConstraints(
                         modifier =
                         Modifier
@@ -2370,6 +2350,7 @@ class MainActivity : ComponentActivity() {
                             openSearchImmediately = false
                         }
                     }
+                }
                 }
             }
         }
