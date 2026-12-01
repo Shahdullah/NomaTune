@@ -880,19 +880,25 @@ class MainActivity : ComponentActivity() {
                 if (gateShowsOnboarding) {
                     CompositionLocalProvider(LocalAnimationsDisabled provides disableAnimations) {
                         if (showGateLogin) {
-                            // Verbatim ArchiveTune hosting: same navController, no insets
-                            // override, and the onboarding view-model owns the transition.
-                            LoginScreen(
-                                navController = navController,
-                                onLoginComplete = {
-                                    gateViewModel.onLoginCompleted()
-                                    showGateLogin = false
-                                },
-                                onNavigateBack = {
-                                    gateViewModel.onLoginDismissed()
-                                    showGateLogin = false
-                                },
-                            )
+                            // ArchiveTune MainActivity lines 917-918, verbatim: the gate supplies
+                            // LocalPlayerAwareWindowInsets itself because the gate branch sits
+                            // OUTSIDE the main shell that normally provides it. Without this,
+                            // LoginScreen's insetsPadding read throws "No WindowInsets provided".
+                            CompositionLocalProvider(
+                                LocalPlayerAwareWindowInsets provides WindowInsets.systemBars,
+                            ) {
+                                LoginScreen(
+                                    navController = navController,
+                                    onLoginComplete = {
+                                        gateViewModel.onLoginCompleted()
+                                        showGateLogin = false
+                                    },
+                                    onNavigateBack = {
+                                        gateViewModel.onLoginDismissed()
+                                        showGateLogin = false
+                                    },
+                                )
+                            }
                         } else {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 onboardingContentState.SaveableStateProvider("setup") {
