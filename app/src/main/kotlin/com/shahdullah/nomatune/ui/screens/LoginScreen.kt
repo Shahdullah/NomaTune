@@ -16,6 +16,10 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.content.Intent
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.RenderProcessGoneDetail
@@ -23,17 +27,28 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -57,8 +72,14 @@ import com.shahdullah.nomatune.utils.resetAuthWebViewSession
 import com.shahdullah.nomatune.innertube.YouTube
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import timber.log.Timber
 import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 const val LOGIN_ROUTE = "login"
 const val LOGIN_URL_ARGUMENT = "url"
@@ -72,6 +93,12 @@ private const val DEFAULT_LOGIN_URL = "https://accounts.google.com/ServiceLogin?
 
 /** How many times a sign-in screen may rebuild itself after its renderer died. */
 private const val MAX_WEBVIEW_RESTARTS = 2
+
+/** Name of the on-disk diagnostic log for the sign-in WebView. */
+private const val WEBVIEW_LOG_FILE = "webview_login.log"
+
+/** How many times the watchdog may reload a blank page before giving up. */
+private const val MAX_WATCHDOG_RELOADS = 3
 
 private val YOUTUBE_COOKIE_URLS = listOf(
     "https://music.youtube.com",
@@ -102,6 +129,39 @@ fun LoginScreen(
     // WebView is built instead of the dead one being reused (reusing it throws).
     var webViewGeneration by remember { mutableStateOf(0) }
 
+    // Set when the page reports a load error, so the screen can offer a retry instead of
+    // leaving a blank white rectangle.
+    var pageError by remember { mutableStateOf<String?>(null) }
+
+    // Number of times the watchdog has reloaded a blank page this visit. Capped so a page
+    // that will not render cannot loop forever.
+    var watchdogReloads by remember { mutableStateOf(0) }
+
+    // Append a line to the on-disk WebView diagnostic log and to logcat. The log is what
+    // tells us what the sign-in page is actually doing when it goes blank.
+    fun logWebView(message: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+        val line = "[$stamp] $message"
+        Timber.tag("LoginWebView").d(line)
+        runCatching {
+            val file = File(context.filesDir, WEBVIEW_LOG_FILE)
+            file.appendText(line + "\n")
+        }
+    }
+
+    // Share the diagnostic log so it can be sent for analysis.
+    fun shareWebViewLog() {
+        val text = runCatching {
+            File(context.filesDir, WEBVIEW_LOG_FILE).readText()
+        }.getOrDefault("(log is empty)")
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "NomaTune sign-in WebView log:\n\n$text")
+            putExtra(Intent.EXTRA_SUBJECT, "NomaTune sign-in WebView log")
+        }
+        context.startActivity(Intent.createChooser(intent, "Share WebView log"))
+    }
+
     // A new renderer means a new WebView: the crashed one can never be reloaded.
     key(webViewGeneration) {
     AndroidView(
@@ -120,13 +180,17 @@ fun LoginScreen(
                 // (and renderer) is built, which loads the sign-in page again. If it dies a second
                 // time we stop retrying and say so, instead of dying with it.
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        super.onPageStarted(view, url, favicon)
+                        logWebView("onPageStarted: $url")
+                        if (view === webView) pageError = null
+                    }
+
                     override fun onRenderProcessGone(
                         view: WebView,
                         detail: RenderProcessGoneDetail,
                     ): Boolean {
-                        Timber.tag("LoginScreen").w(
-                            "WebView renderer gone while signing in (crashed=${detail.didCrash()}), generation=$webViewGeneration",
-                        )
+                        logWebView("onRenderProcessGone: crashed=${detail.didCrash()} generation=$webViewGeneration")
                         // Do not call destroy()/removeAllViews() here: on a dead renderer those
                         // throw, and the view is already unusable. Dropping the reference is
                         // enough — the next generation builds a replacement.
@@ -143,7 +207,38 @@ fun LoginScreen(
                         return true
                     }
 
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        error: WebResourceError,
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        val url = request.url?.toString()
+                        logWebView("onReceivedError: code=${error.errorCode} desc=${error.description} url=$url main=${request.isForMainFrame}")
+                        if (view === webView && request.isForMainFrame) {
+                            pageError = error.description?.toString()
+                        }
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        errorResponse: android.webkit.WebResourceResponse,
+                    ) {
+                        super.onReceivedHttpError(view, request, errorResponse)
+                        logWebView("onReceivedHttpError: status=${errorResponse.statusCode} url=${request.url} main=${request.isForMainFrame}")
+                    }
+
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): Boolean {
+                        logWebView("shouldOverrideUrlLoading: ${request.url} (letting WebView handle it)")
+                        return false
+                    }
+
                     override fun onPageFinished(view: WebView, url: String?) {
+                        logWebView("onPageFinished: $url")
                         // A page from a WebView that has since been replaced (its renderer died)
                         // must not drive this screen: evaluating JavaScript on it throws.
                         if (view !== webView) return
@@ -177,9 +272,18 @@ fun LoginScreen(
                 }
                 settings.apply {
                     javaScriptEnabled = true
+                    // Google's sign-in needs DOM storage and a database; enable them explicitly
+                    // rather than relying on defaults.
+                    domStorageEnabled = true
+                    databaseEnabled = true
+                    loadsImagesAutomatically = true
+                    // Google redirects through http in places; never let mixed content block it.
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     setSupportZoom(true)
                     builtInZoomControls = true
                     displayZoomControls = false
+                    setSupportMultipleWindows(false)
+                    mediaPlaybackRequiresUserGesture = false
                 }
                 addJavascriptInterface(object {
                     @JavascriptInterface
@@ -212,8 +316,84 @@ fun LoginScreen(
     )
     }
 
+    // Watchdog: Google's sign-in page sometimes renders and then goes blank (white page,
+    // footer only). Nothing in the WebView reports that, so check the page ourselves. If the
+    // page has no visible text, log it and reload — a handful of times, then stop.
+    LaunchedEffect(webViewGeneration) {
+        while (isActive) {
+            delay(5000)
+            val current = webView ?: continue
+            runCatching {
+                current.evaluateJavascript(
+                    "(document.body ? document.body.innerText.length : 0)"
+                ) { result ->
+                    val length = result?.trim()?.trim('"')?.toIntOrNull() ?: -1
+                    if (length == 0 && watchdogReloads < MAX_WATCHDOG_RELOADS) {
+                        watchdogReloads += 1
+                        logWebView("WATCHDOG: blank page detected (innerText=0), reload #$watchdogReloads")
+                        runCatching { current.reload() }
+                    } else if (length == 0) {
+                        logWebView("WATCHDOG: blank page, reload budget spent, leaving it")
+                    }
+                }
+            }
+        }
+    }
+
+    // When the page reports a load error, show why and offer a retry instead of a blank page.
+    if (pageError != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(androidx.compose.foundation.layout.PaddingValues(24.dp)),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(R.string.login_page_failed),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = pageError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        pageError = null
+                        webView?.reload()
+                    },
+                ) {
+                    Text(text = stringResource(R.string.retry))
+                }
+            }
+        }
+    }
+
     TopAppBar(
         title = { Text(stringResource(R.string.login)) },
+        actions = {
+            IconButton(
+                onClick = {
+                    logWebView("manual reload requested")
+                    pageError = null
+                    webView?.reload()
+                },
+            ) {
+                Icon(
+                    painterResource(R.drawable.sync),
+                    contentDescription = stringResource(R.string.reload),
+                )
+            }
+            IconButton(onClick = { shareWebViewLog() }) {
+                Icon(
+                    painterResource(R.drawable.share),
+                    contentDescription = stringResource(R.string.share_log),
+                )
+            }
+        },
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,
