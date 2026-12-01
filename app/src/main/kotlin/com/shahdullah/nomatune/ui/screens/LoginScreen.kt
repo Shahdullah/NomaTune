@@ -18,6 +18,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.RenderProcessGoneDetail
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +56,7 @@ import com.shahdullah.nomatune.utils.resetAuthWebViewSession
 import com.shahdullah.nomatune.innertube.YouTube
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
+import timber.log.Timber
 import kotlinx.coroutines.launch
 
 const val LOGIN_ROUTE = "login"
@@ -66,6 +68,9 @@ fun buildLoginRoute(startUrl: String? = null): String {
 }
 
 private const val DEFAULT_LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
+
+/** How many times a sign-in screen may rebuild itself after its renderer died. */
+private const val MAX_WEBVIEW_RESTARTS = 2
 
 private val YOUTUBE_COOKIE_URLS = listOf(
     "https://music.youtube.com",
@@ -92,15 +97,55 @@ fun LoginScreen(
 
     var webView: WebView? = null
 
+    // Bumped when the WebView's renderer process dies. It is the AndroidView `key`, so a fresh
+    // WebView is built instead of the dead one being reused (reusing it throws).
+    var webViewGeneration by remember { mutableStateOf(0) }
+
     AndroidView(
         modifier = Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
             .fillMaxSize(),
+        // A new renderer means a new WebView: the crashed one can never be reloaded.
+        key = webViewGeneration,
         factory = { context ->
             WebView(context).apply {
                 val cookieManager = CookieManager.getInstance()
+                // Google's sign-in page runs BotGuard, a WebAssembly challenge. When the WebView's
+                // renderer process dies while running it, every phone shows the same thing: the
+                // page that was rendering turns into a blank white rectangle. Android's default
+                // for that is to kill the whole app, which is the crash reported here.
+                //
+                // Returning true claims the failure: the dead view is dropped and a new WebView
+                // (and renderer) is built, which loads the sign-in page again. If it dies a second
+                // time we stop retrying and say so, instead of dying with it.
                 webViewClient = object : WebViewClient() {
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: RenderProcessGoneDetail,
+                    ): Boolean {
+                        Timber.tag("LoginScreen").w(
+                            "WebView renderer gone while signing in (crashed=${detail.didCrash()}), generation=$webViewGeneration",
+                        )
+                        // Do not call destroy()/removeAllViews() here: on a dead renderer those
+                        // throw, and the view is already unusable. Dropping the reference is
+                        // enough — the next generation builds a replacement.
+                        webView = null
+                        if (webViewGeneration < MAX_WEBVIEW_RESTARTS) {
+                            webViewGeneration += 1
+                        } else {
+                            Toast.makeText(
+                                context,
+                                R.string.login_webview_failed,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        return true
+                    }
+
                     override fun onPageFinished(view: WebView, url: String?) {
+                        // A page from a WebView that has since been replaced (its renderer died)
+                        // must not drive this screen: evaluating JavaScript on it throws.
+                        if (view !== webView) return
                         val isYouTubePage = url?.contains("youtube.com", ignoreCase = true) == true
                         if (isYouTubePage) {
                             loadUrl("javascript:void((function(){try{var c=window.ytcfg;if(c&&c.get){var v=c.get('VISITOR_DATA');if(v){Android.onRetrieveVisitorData(v);return}}var y=window.yt&&window.yt.config_;if(y&&y.VISITOR_DATA){Android.onRetrieveVisitorData(y.VISITOR_DATA);return}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"VISITOR_DATA\":\"([^\"]+)\"/);if(m){Android.onRetrieveVisitorData(m[1]);return}}}catch(e){}})())")

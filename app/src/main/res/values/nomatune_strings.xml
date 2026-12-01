@@ -528,6 +528,7 @@
     <string name="spotify_reload_playlist_desc">Refresh Spotify playlists from your account.</string>
     <string name="spotify_no_tracks">No Spotify tracks found.</string>
     <string name="login_success">Logged in successfully</string>
+    <string name="login_webview_failed">The sign-in page stopped responding. Close this screen and open Sign in again.</string>
     <string name="ai_integration">AI Integration</string>
     <string name="ai_integration_desc">Configure AI translation and personalized user automates.</string>
     <string name="ai_provider_settings">Provider</string>

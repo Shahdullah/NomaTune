@@ -476,6 +476,9 @@ object BotGuardTokenGenerator {
     ) {
         private val scope = MainScope()
         private val closed = AtomicBoolean(false)
+
+        /** Set when the WebView's renderer process died; the view must not be touched again. */
+        private val rendererViewDead = AtomicBoolean(false)
         private val terminalErrorSignaled = AtomicBoolean(false)
         private val readyCompleted = AtomicBoolean(false)
         private val pendingMints =
@@ -656,6 +659,20 @@ object BotGuardTokenGenerator {
             }
         }
 
+        /**
+         * The hidden WebView's renderer process died underneath us. Everything that would come
+         * next — clearing history, clearing the cache, loading about:blank, destroying the view —
+         * throws `IllegalStateException("...Renderer process crashed")` on a renderer that is gone,
+         * and that exception lands on the WebView's own thread where nothing can catch it.
+         * Dropping our reference is the only safe move: the view becomes garbage and the next
+         * mint builds a fresh one.
+         */
+        @MainThread
+        fun detachWebViewAfterRendererDeath() {
+            rendererViewDead = true
+            runCatching { webView.removeAllViews() }
+        }
+
         @MainThread
         private fun signalError(error: Throwable) {
             if (!terminalErrorSignaled.compareAndSet(false, true)) return
@@ -696,12 +713,14 @@ object BotGuardTokenGenerator {
             continuations.forEach { continuation ->
                 continuation.resumeWithException(PoTokenException("BotGuard engine closed"))
             }
-            webView.clearHistory()
-            webView.clearCache(true)
-            webView.loadUrl("about:blank")
-            webView.onPause()
-            webView.removeAllViews()
-            webView.destroy()
+            if (!rendererViewDead) {
+                runCatching { webView.clearHistory() }
+                runCatching { webView.clearCache(true) }
+                runCatching { webView.loadUrl("about:blank") }
+                runCatching { webView.onPause() }
+                runCatching { webView.removeAllViews() }
+                runCatching { webView.destroy() }
+            }
         }
 
         companion object {
@@ -731,6 +750,12 @@ object BotGuardTokenGenerator {
                                             detail: android.webkit.RenderProcessGoneDetail,
                                         ): Boolean {
                                             Timber.tag(TAG).w("WebView renderer gone (crashed=${detail.didCrash()})")
+                                            // The renderer that died IS this engine's own hidden WebView.
+                                            // Touching it afterwards (clearHistory/clearCache/destroy in
+                                            // close()) throws on a dead renderer, so detach it first and
+                                            // let close() only tear down state. Returning true replaces
+                                            // the platform's "process crashed" kill of the whole app.
+                                            engine.detachWebViewAfterRendererDeath()
                                             engine.signalError(PoTokenException("WebView renderer process gone"))
                                             return true
                                         }
