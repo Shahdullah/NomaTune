@@ -228,7 +228,7 @@ fun NavGraphBuilder.navigationBuilder(
             } else if (targetState.destination.route?.startsWith(OnlineSearchResultRoutePrefix) == true) {
                 fadeOut(tween(200))
             } else {
-                fadeOut(tween(200)) + slideOutHorizontally { -it / 2 }
+                fadeOut(tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { -it }
             }
         },
         popEnterTransition = {
@@ -237,7 +237,7 @@ fun NavGraphBuilder.navigationBuilder(
             } else if (initialState.destination.route?.startsWith(OnlineSearchResultRoutePrefix) == true) {
                 fadeIn(tween(250))
             } else {
-                fadeIn(tween(250)) + slideInHorizontally { -it / 2 }
+                fadeIn(tween(250)) + slideInHorizontally(animationSpec = tween(250)) { -it }
             }
         },
         popExitTransition = {

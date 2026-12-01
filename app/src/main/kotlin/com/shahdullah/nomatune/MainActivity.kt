@@ -908,14 +908,19 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
-                                TextButton(
-                                    onClick = { showGateLogin = true },
-                                    modifier =
-                                        Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 32.dp),
-                                ) {
-                                    Text(stringResource(R.string.login))
+                                // Only offer the login shortcut on the first onboarding page.
+                                // It is not part of ArchiveTune's onboarding; it exists so the
+                                // login WebView stays reachable while it is being fixed.
+                                if (gateState.let { it as? OnboardingScreenState.Success }?.uiState?.currentPage == 0) {
+                                    TextButton(
+                                        onClick = { showGateLogin = true },
+                                        modifier =
+                                            Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 32.dp),
+                                    ) {
+                                        Text(stringResource(R.string.login))
+                                    }
                                 }
                             }
                         }
@@ -2250,7 +2255,7 @@ class MainActivity : ComponentActivity() {
                                         } else if (initialState.destination.route in topLevelScreens && targetState.destination.route in topLevelScreens) {
                                             fadeIn(tween(250))
                                         } else {
-                                            fadeIn(tween(250)) + slideInHorizontally { it / 2 }
+                                            fadeIn(tween(250)) + slideInHorizontally(animationSpec = tween(250)) { it }
                                         }
                                     },
                                     exitTransition = {
@@ -2259,7 +2264,7 @@ class MainActivity : ComponentActivity() {
                                         } else if (initialState.destination.route in topLevelScreens && targetState.destination.route in topLevelScreens) {
                                             fadeOut(tween(200))
                                         } else {
-                                            fadeOut(tween(200)) + slideOutHorizontally { -it / 2 }
+                                            fadeOut(tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { -it }
                                         }
                                     },
                                     popEnterTransition = {
@@ -2268,7 +2273,7 @@ class MainActivity : ComponentActivity() {
                                         } else if ((initialState.destination.route in topLevelScreens || initialState.destination.route?.startsWith(OnlineSearchResultRoutePrefix) == true) && targetState.destination.route in topLevelScreens) {
                                             fadeIn(tween(250))
                                         } else {
-                                            fadeIn(tween(250)) + slideInHorizontally { -it / 2 }
+                                            fadeIn(tween(250)) + slideInHorizontally(animationSpec = tween(250)) { -it }
                                         }
                                     },
                                     popExitTransition = {
@@ -2277,7 +2282,7 @@ class MainActivity : ComponentActivity() {
                                         } else if ((initialState.destination.route in topLevelScreens || initialState.destination.route?.startsWith(OnlineSearchResultRoutePrefix) == true) && targetState.destination.route in topLevelScreens) {
                                             fadeOut(tween(200))
                                         } else {
-                                            fadeOut(tween(200)) + slideOutHorizontally { it / 2 }
+                                            fadeOut(tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { it }
                                         }
                                     },
                                     modifier = Modifier
