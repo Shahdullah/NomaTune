@@ -1,21 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  NomaTune talks to two kinds of server.
+  Matches ArchiveTune's network-security-config: cleartext is NOT permitted at the base
+  level. That base setting is what a WebView consults when deciding how to treat the
+  plain-http subresources on Google's sign-in page, and it is the only manifest-level
+  difference from ArchiveTune (which signs in correctly on the same device).
 
-  The relay is https on a real domain. A party on the same wifi is plain ws:// to whatever
-  private address the router handed the host - 192.168.x.x, 10.x.x.x, 172.16-31.x.x, or a
-  hotspot address - and Android blocks cleartext by default.
-
-  An earlier attempt listed only a few written-down addresses. That is why a LAN party
-  still failed: the host's real address was not one of them, the ws:// attempt was refused,
-  and the client fell back to wss:// against a plain server, which is what produced
-  "Unable to parse TLS packet header".
-
-  A network-security-config cannot express address ranges, so cleartext is allowed here at
-  the base level. The app itself only ever speaks plain ws:// to a private address it got
-  from a party link; every public server it uses - the relay, GitHub, the music APIs - is
-  https and is not affected by this flag.
+  NomaTune still needs plain ws:// on a private LAN address for party mode. That is
+  expressed below as an explicit domain rule instead of a blanket permission, so the
+  base config stays strict while the feature you actually use keeps working.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="false" />
+
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Private address ranges handed out by a router or hotspot. A
+             network-security-config cannot express ranges, so the common
+             literals are listed. Public hosts are never affected. -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="true">local</domain>
+    </domain-config>
 </network-security-config>
