@@ -669,7 +669,7 @@ object BotGuardTokenGenerator {
          */
         @MainThread
         fun detachWebViewAfterRendererDeath() {
-            rendererViewDead = true
+            rendererViewDead.set(true)
             runCatching { webView.removeAllViews() }
         }
 
@@ -713,7 +713,7 @@ object BotGuardTokenGenerator {
             continuations.forEach { continuation ->
                 continuation.resumeWithException(PoTokenException("BotGuard engine closed"))
             }
-            if (!rendererViewDead) {
+            if (!rendererViewDead.get()) {
                 runCatching { webView.clearHistory() }
                 runCatching { webView.clearCache(true) }
                 runCatching { webView.loadUrl("about:blank") }

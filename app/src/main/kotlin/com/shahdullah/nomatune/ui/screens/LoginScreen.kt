@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -101,12 +102,12 @@ fun LoginScreen(
     // WebView is built instead of the dead one being reused (reusing it throws).
     var webViewGeneration by remember { mutableStateOf(0) }
 
+    // A new renderer means a new WebView: the crashed one can never be reloaded.
+    key(webViewGeneration) {
     AndroidView(
         modifier = Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
             .fillMaxSize(),
-        // A new renderer means a new WebView: the crashed one can never be reloaded.
-        key = webViewGeneration,
         factory = { context ->
             WebView(context).apply {
                 val cookieManager = CookieManager.getInstance()
@@ -209,6 +210,7 @@ fun LoginScreen(
             }
         }
     )
+    }
 
     TopAppBar(
         title = { Text(stringResource(R.string.login)) },
