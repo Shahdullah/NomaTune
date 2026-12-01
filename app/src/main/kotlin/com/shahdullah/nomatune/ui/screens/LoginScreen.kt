@@ -1,8 +1,3 @@
-import com.shahdullah.nomatune.viewmodels.LoginViewModel
-import com.shahdullah.nomatune.viewmodels.LoginScreenState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.compose.runtime.LaunchedEffect
 /*
  * NomaTune (2026)
  * © Shahdullah — github.com/shahdullah
@@ -34,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +39,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.shahdullah.nomatune.LocalPlayerAwareWindowInsets
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.ui.component.IconButton
 import com.shahdullah.nomatune.ui.utils.backToMain
+import com.shahdullah.nomatune.viewmodels.LoginScreenState
+import com.shahdullah.nomatune.viewmodels.LoginViewModel
 import com.shahdullah.nomatune.utils.resetAuthWebViewSession
 import com.shahdullah.nomatune.innertube.utils.hasCompleteYouTubeLoginCookies
 
