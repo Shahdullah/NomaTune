@@ -13,46 +13,28 @@
 package com.shahdullah.nomatune.ui.screens
 
 import android.annotation.SuppressLint
-import android.net.Uri
-import android.view.View
-import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.JavascriptInterface
 import android.content.Intent
-import android.webkit.WebResourceError
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.RenderProcessGoneDetail
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,16 +56,10 @@ import com.shahdullah.nomatune.utils.rememberPreference
 import com.shahdullah.nomatune.utils.reportException
 import com.shahdullah.nomatune.utils.resetAuthWebViewSession
 import com.shahdullah.nomatune.innertube.YouTube
+import com.shahdullah.nomatune.innertube.utils.hasCompleteYouTubeLoginCookies
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import timber.log.Timber
 import kotlinx.coroutines.launch
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 const val LOGIN_ROUTE = "login"
 const val LOGIN_URL_ARGUMENT = "url"
@@ -94,21 +70,19 @@ fun buildLoginRoute(startUrl: String? = null): String {
 }
 
 private const val DEFAULT_LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
+private const val YOUTUBE_MUSIC_PACKAGE_NAME = "com.google.android.apps.youtube.music"
+private const val LOGIN_CONTEXT_RETRY_DELAY_MS = 1_000L
+private const val LOGIN_CONTEXT_EXTRACTION_ATTEMPTS = 10
 
-/** How many times a sign-in screen may rebuild itself after its renderer died. */
-private const val MAX_WEBVIEW_RESTARTS = 2
+private const val LOGIN_CONTEXT_SCRIPT =
+    "(function(){try{var c=window.ytcfg;var y=window.yt&&window.yt.config_;var s=document.querySelectorAll('script');var v=c&&c.get&&c.get('VISITOR_DATA')||y&&y.VISITOR_DATA;var d=c&&c.get&&c.get('DATASYNC_ID')||y&&y.DATASYNC_ID;var n=c&&c.get?c.get('SESSION_INDEX'):undefined;if(n==null&&y)n=y.SESSION_INDEX;for(var i=0;i<s.length&&(!v||!d||n==null);i++){var x=s[i].textContent;if(!v){var vm=x.match(/[\"']VISITOR_DATA[\"']\\s*:\\s*[\"']([^\"']+)[\"']/);if(vm)v=vm[1]}if(!d){var dm=x.match(/[\"'](?:DATASYNC_ID|dataSyncId)[\"']\\s*:\\s*[\"']([^\"']+)[\"']/);if(dm)d=dm[1]}if(n==null){var nm=x.match(/[\"']SESSION_INDEX[\"']\\s*:\\s*[\"']?(\\d+)/);if(nm)n=nm[1]}}if(v)Android.onRetrieveVisitorData(v);if(d)Android.onRetrieveDataSyncId(d);if(n!=null)Android.onRetrieveAccountIndex(String(n))}catch(e){}})();"
 
-/** Name of the on-disk diagnostic log for the sign-in WebView. */
-private const val WEBVIEW_LOG_FILE = "webview_login.log"
-
-/** How many times the watchdog may reload a blank page before giving up. */
-private const val MAX_WATCHDOG_RELOADS = 3
-
-private val YOUTUBE_COOKIE_URLS = listOf(
-    "https://music.youtube.com",
-    "https://www.youtube.com",
-    "https://youtube.com",
-)
+private val YOUTUBE_COOKIE_URLS =
+    listOf(
+        "https://music.youtube.com",
+        "https://www.youtube.com",
+        "https://youtube.com",
+    )
 
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class, DelicateCoroutinesApi::class)
@@ -117,8 +91,9 @@ fun LoginScreen(
     navController: NavController,
     startUrl: String? = null,
 ) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val appContext = LocalContext.current.applicationContext
+
     var visitorData by rememberPreference(VisitorDataKey, "")
     var dataSyncId by rememberPreference(DataSyncIdKey, "")
     var innerTubeCookie by rememberPreference(InnerTubeCookieKey, "")
@@ -127,156 +102,20 @@ fun LoginScreen(
     var accountChannelHandle by rememberPreference(AccountChannelHandleKey, "")
 
     var hasNavigated by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
 
-    var webView: WebView? = null
-
-    // Bumped when the WebView's renderer process dies. It is the AndroidView `key`, so a fresh
-    // WebView is built instead of the dead one being reused (reusing it throws).
-    var webViewGeneration by remember { mutableStateOf(0) }
-
-    // Set when the page reports a load error, so the screen can offer a retry instead of
-    // leaving a blank white rectangle.
-    var pageError by remember { mutableStateOf<String?>(null) }
-
-    // Number of times the watchdog has reloaded a blank page this visit. Capped so a page
-    // that will not render cannot loop forever.
-    var watchdogReloads by remember { mutableStateOf(0) }
-
-    // Append a line to the on-disk WebView diagnostic log and to logcat. The log is what
-    // tells us what the sign-in page is actually doing when it goes blank.
-    fun logWebView(message: String) {
-        val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
-        val line = "[$stamp] $message"
-        Timber.tag("LoginWebView").d(line)
-        runCatching {
-            val file = File(appContext.filesDir, WEBVIEW_LOG_FILE)
-            file.appendText(line + "\n")
-        }
-    }
-
-    // Share the diagnostic log so it can be sent for analysis.
-    fun shareWebViewLog() {
-        val text = runCatching {
-            File(appContext.filesDir, WEBVIEW_LOG_FILE).readText()
-        }.getOrDefault("(log is empty)")
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "NomaTune sign-in WebView log:\n\n$text")
-            putExtra(Intent.EXTRA_SUBJECT, "NomaTune sign-in WebView log")
-        }
-        // applicationContext is not an Activity, so the chooser needs NEW_TASK.
-        val chooser = Intent.createChooser(intent, "Share WebView log")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { appContext.startActivity(chooser) }
-            .onFailure { Timber.tag("LoginWebView").e(it, "could not open the share sheet") }
-    }
-
-    // A new renderer means a new WebView: the crashed one can never be reloaded.
-    key(webViewGeneration) {
     AndroidView(
-        modifier = Modifier
-            .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
-            .fillMaxSize(),
+        modifier =
+            Modifier
+                .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
+                .fillMaxSize(),
         factory = { context ->
             WebView(context).apply {
                 val cookieManager = CookieManager.getInstance()
-                // THE LIKELY CULPRIT. Google's sign-in flow hops accounts.google.com ->
-                // youtube.com and back. Without third-party cookies enabled on THIS WebView,
-                // the cookies set on that first hop are invisible on the hop back, so the page
-                // renders its chrome and then blanks out while it waits for a session it can
-                // never see. Every other WebView in this app already sets this; the login
-                // WebView never did. Enable it before the first load.
-                cookieManager.setAcceptCookie(true)
-                cookieManager.setAcceptThirdPartyCookies(this, true)
-                logWebView("third-party cookies enabled for the login WebView")
-                // Google's sign-in page runs BotGuard, a WebAssembly challenge. When the WebView's
-                // renderer process dies while running it, every phone shows the same thing: the
-                // page that was rendering turns into a blank white rectangle. Android's default
-                // for that is to kill the whole app, which is the crash reported here.
-                //
-                // Returning true claims the failure: the dead view is dropped and a new WebView
-                // (and renderer) is built, which loads the sign-in page again. If it dies a second
-                // time we stop retrying and say so, instead of dying with it.
-                // Google's page reports its own failures (CSP violations, blocked XHRs, BotGuard
-                // errors) to the JS console. Those never reach WebViewClient, so capture them.
-                webChromeClient = object : WebChromeClient() {
-                    override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                        logWebView("console[${msg.messageLevel()}] ${msg.message()} @${msg.lineNumber()}")
-                        return true
-                    }
-                }
-                webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                        super.onPageStarted(view, url, favicon)
-                        logWebView("onPageStarted: $url")
-                        if (view === webView) pageError = null
-                    }
-
-                    override fun onRenderProcessGone(
-                        view: WebView,
-                        detail: RenderProcessGoneDetail,
-                    ): Boolean {
-                        logWebView("onRenderProcessGone: crashed=${detail.didCrash()} generation=$webViewGeneration")
-                        // Do not call destroy()/removeAllViews() here: on a dead renderer those
-                        // throw, and the view is already unusable. Dropping the reference is
-                        // enough — the next generation builds a replacement.
-                        webView = null
-                        if (webViewGeneration < MAX_WEBVIEW_RESTARTS) {
-                            webViewGeneration += 1
-                        } else {
-                            Toast.makeText(
-                                context,
-                                R.string.login_webview_failed,
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                        return true
-                    }
-
-                    override fun onReceivedError(
-                        view: WebView,
-                        request: WebResourceRequest,
-                        error: WebResourceError,
-                    ) {
-                        super.onReceivedError(view, request, error)
-                        val url = request.url?.toString()
-                        logWebView("onReceivedError: code=${error.errorCode} desc=${error.description} url=$url main=${request.isForMainFrame}")
-                        if (view === webView && request.isForMainFrame) {
-                            pageError = error.description?.toString()
-                        }
-                    }
-
-                    override fun onReceivedHttpError(
-                        view: WebView,
-                        request: WebResourceRequest,
-                        errorResponse: android.webkit.WebResourceResponse,
-                    ) {
-                        super.onReceivedHttpError(view, request, errorResponse)
-                        logWebView("onReceivedHttpError: status=${errorResponse.statusCode} url=${request.url} main=${request.isForMainFrame}")
-                    }
-
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ): Boolean {
-                        logWebView("shouldOverrideUrlLoading: ${request.url} (letting WebView handle it)")
-                        return false
-                    }
-
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        logWebView("onPageFinished: $url")
-                        // A page from a WebView that has since been replaced (its renderer died)
-                        // must not drive this screen: evaluating JavaScript on it throws.
-                        if (view !== webView) return
-                        val isYouTubePage = url?.contains("youtube.com", ignoreCase = true) == true
-                        if (isYouTubePage) {
-                            loadUrl("javascript:void((function(){try{var c=window.ytcfg;if(c&&c.get){var v=c.get('VISITOR_DATA');if(v){Android.onRetrieveVisitorData(v);return}}var y=window.yt&&window.yt.config_;if(y&&y.VISITOR_DATA){Android.onRetrieveVisitorData(y.VISITOR_DATA);return}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"VISITOR_DATA\":\"([^\"]+)\"/);if(m){Android.onRetrieveVisitorData(m[1]);return}}}catch(e){}})())")
-                            loadUrl("javascript:void((function(){try{var c=window.ytcfg;if(c&&c.get){var d=c.get('DATASYNC_ID');if(d){Android.onRetrieveDataSyncId(d);return}}var y=window.yt&&window.yt.config_;if(y&&y.DATASYNC_ID){Android.onRetrieveDataSyncId(y.DATASYNC_ID);return}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"DATASYNC_ID\":\"([^\"]+)\"/);if(m){Android.onRetrieveDataSyncId(m[1]);return}}}catch(e){}})())")
-                            loadUrl("javascript:void((function(){try{var c=window.ytcfg;if(c&&c.get){var t=c.get('PO_TOKEN');if(t){Android.onRetrievePoToken(t);return}}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"PO_TOKEN\":\"([^\"]+)\"/);if(m){Android.onRetrievePoToken(m[1]);return}}}catch(e){}})())")
-                        }
-
-                        val mergedCookie = mergeYouTubeCookies(cookieManager, url)
-                        if (!mergedCookie.isNullOrBlank()) {
+                webViewClient =
+                    YouTubeLoginWebViewClient(
+                        cookieManager = cookieManager,
+                        onCookiesCaptured = { mergedCookie ->
                             innerTubeCookie = mergedCookie
                             coroutineScope.launch {
                                 YouTube.accountInfo().onSuccess {
@@ -293,169 +132,234 @@ fun LoginScreen(
                                     reportException(it)
                                 }
                             }
-                        }
-                    }
-                }
+                        },
+                    )
                 settings.apply {
                     javaScriptEnabled = true
-                    // Google's sign-in needs DOM storage and a database; enable them explicitly
-                    // rather than relying on defaults.
                     domStorageEnabled = true
-                    databaseEnabled = true
-                    loadsImagesAutomatically = true
-                    // Google redirects through http in places; never let mixed content block it.
-                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     setSupportZoom(true)
                     builtInZoomControls = true
                     displayZoomControls = false
-                    setSupportMultipleWindows(false)
-                    mediaPlaybackRequiresUserGesture = false
                 }
-                addJavascriptInterface(object {
-                    @JavascriptInterface
-                    fun onRetrieveVisitorData(newVisitorData: String?) {
-                        if (!newVisitorData.isNullOrBlank()) {
-                            visitorData = newVisitorData
-                        }
-                    }
-                    @JavascriptInterface
-                    fun onRetrieveDataSyncId(newDataSyncId: String?) {
-                        if (!newDataSyncId.isNullOrBlank()) {
-                            dataSyncId = newDataSyncId
-                        }
-                    }
-                    @JavascriptInterface
-                    fun onRetrievePoToken(newPoToken: String?) {
-                        if (!newPoToken.isNullOrBlank()) {
-                            PreferenceStore.launchEdit(context.dataStore) {
-                                putLegacyPoToken(newPoToken)
+                val loginWebView = this
+                addJavascriptInterface(
+                    object {
+                        @JavascriptInterface
+                        fun onRetrieveVisitorData(newVisitorData: String?) {
+                            if (!newVisitorData.isNullOrBlank()) {
+                                loginWebView.post {
+                                    visitorData = newVisitorData
+                                }
                             }
                         }
-                    }
-                }, "Android")
+
+                        @JavascriptInterface
+                        fun onRetrieveDataSyncId(newDataSyncId: String?) {
+                            if (!newDataSyncId.isNullOrBlank()) {
+                                loginWebView.post {
+                                    dataSyncId = newDataSyncId
+                                }
+                            }
+                        }
+
+                        @JavascriptInterface
+                        fun onRetrieveAccountIndex(newAccountIndex: String?) {
+                            // NomaTune does not persist a session index preference; the value is
+                            // read from the cookie string when the account is loaded, so there is
+                            // nothing to store here. Kept so the shared JS script stays identical.
+                        }
+
+                        @JavascriptInterface
+                        fun onRetrievePoToken(newPoToken: String?) {
+                            if (!newPoToken.isNullOrBlank()) {
+                                loginWebView.post {
+                                    PreferenceStore.launchEdit(context.dataStore) {
+                                        putLegacyPoToken(newPoToken)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "Android",
+                )
                 webView = this
                 resetAuthWebViewSession(context, this, clearCookies = true) {
-                    loadUrl(startUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_LOGIN_URL)
-                }
-            }
-        }
-    )
-    }
-
-    // Watchdog: Google's sign-in page sometimes renders and then goes blank (white page,
-    // footer only). Nothing in the WebView reports that, so check the page ourselves. If the
-    // page has no visible text, log it and reload — a handful of times, then stop.
-    LaunchedEffect(webViewGeneration) {
-        while (isActive) {
-            delay(5000)
-            val current = webView ?: continue
-            // Report EVERY tick, not only when the page looks blank. Silence was ambiguous:
-            // it could mean "page is fine", "JavaScript never ran", or "the DOM has text but
-            // nothing is painted". Those are three different bugs, so measure all of them.
-            logWebView(
-                "heartbeat: attached=${current.isAttachedToWindow} " +
-                    "visible=${current.visibility == android.view.View.VISIBLE} " +
-                    "size=${current.width}x${current.height} " +
-                    "hwAccel=${current.isHardwareAccelerated}"
-            )
-            runCatching {
-                current.evaluateJavascript(
-                    "(function(){try{var b=document.body;return JSON.stringify({" +
-                        "text:(b?b.innerText.length:-1)," +
-                        "html:(b?b.innerHTML.length:-1)," +
-                        "ready:document.readyState," +
-                        "url:location.href.substring(0,80)});}catch(e){return 'ERR:'+e;}})()"
-                ) { result ->
-                    logWebView("heartbeat-js: $result")
-                    val textLen = Regex("\"text\":(\\d+)").find(result ?: "")?.groupValues?.get(1)?.toIntOrNull()
-                    if (textLen == 0 && watchdogReloads < MAX_WATCHDOG_RELOADS) {
-                        watchdogReloads += 1
-                        logWebView("WATCHDOG: empty page, reload #$watchdogReloads")
-                        runCatching { current.reload() }
+                    if (webView === this) {
+                        loadUrl(startUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_LOGIN_URL)
                     }
                 }
             }
-        }
-    }
-
-    // When the page reports a load error, show why and offer a retry instead of a blank page.
-    if (pageError != null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(androidx.compose.foundation.layout.PaddingValues(24.dp)),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                Text(
-                    text = stringResource(R.string.login_page_failed),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = pageError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = {
-                        pageError = null
-                        webView?.reload()
-                    },
-                ) {
-                    Text(text = stringResource(R.string.retry))
-                }
+        },
+        onRelease = { releasedWebView ->
+            (releasedWebView.webViewClient as? YouTubeLoginWebViewClient)?.release(releasedWebView)
+            releasedWebView.removeJavascriptInterface("Android")
+            releasedWebView.stopLoading()
+            runCatching { releasedWebView.destroy() }
+            if (webView === releasedWebView) {
+                webView = null
             }
-        }
-    }
+        },
+    )
 
     TopAppBar(
         title = { Text(stringResource(R.string.login)) },
-        actions = {
-            IconButton(
-                onClick = {
-                    logWebView("manual reload requested")
-                    pageError = null
-                    webView?.reload()
-                },
-                onLongClick = {
-                    logWebView("manual reload requested (long press)")
-                    pageError = null
-                    webView?.reload()
-                },
-            ) {
-                Icon(
-                    painterResource(R.drawable.sync),
-                    contentDescription = stringResource(R.string.reload),
-                )
-            }
-            IconButton(
-                onClick = { shareWebViewLog() },
-                onLongClick = { shareWebViewLog() },
-            ) {
-                Icon(
-                    painterResource(R.drawable.share),
-                    contentDescription = stringResource(R.string.share_log),
-                )
-            }
-        },
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,
-                onLongClick = navController::backToMain
+                onLongClick = navController::backToMain,
             ) {
                 Icon(
                     painterResource(R.drawable.arrow_back),
-                    contentDescription = null
+                    contentDescription = null,
                 )
             }
-        }
+        },
     )
 
     BackHandler(enabled = webView?.canGoBack() == true) {
         webView?.goBack()
     }
+}
+
+private class YouTubeLoginWebViewClient(
+    private val cookieManager: CookieManager,
+    private val onCookiesCaptured: (String) -> Unit,
+) : WebViewClient() {
+    private var extractionRunnable: Runnable? = null
+    private var lastCapturedCookie: String? = null
+
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean {
+        val targetUrl = request.url.toString()
+        if (!targetUrl.isWebViewLoadableUrl() && (!request.isForMainFrame || !request.hasGesture())) return true
+        return handleUrlLoading(view, targetUrl)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        url: String?,
+    ): Boolean = handleUrlLoading(view, url)
+
+    override fun onPageFinished(
+        view: WebView,
+        url: String?,
+    ) {
+        super.onPageFinished(view, url)
+        scheduleLoginContextExtraction(view, url)
+    }
+
+    override fun doUpdateVisitedHistory(
+        view: WebView,
+        url: String?,
+        isReload: Boolean,
+    ) {
+        super.doUpdateVisitedHistory(view, url, isReload)
+        scheduleLoginContextExtraction(view, url)
+    }
+
+    fun release(view: WebView) {
+        extractionRunnable?.let(view::removeCallbacks)
+        extractionRunnable = null
+    }
+
+    private fun scheduleLoginContextExtraction(
+        view: WebView,
+        url: String?,
+    ) {
+        extractionRunnable?.let(view::removeCallbacks)
+        extractionRunnable = null
+
+        if (!url.isYouTubeUrl()) return
+
+        var remainingAttempts = LOGIN_CONTEXT_EXTRACTION_ATTEMPTS
+        val runnable =
+            object : Runnable {
+                override fun run() {
+                    if (!view.url.isYouTubeUrl()) return
+
+                    view.evaluateJavascript(LOGIN_CONTEXT_SCRIPT, null)
+                    captureCookies(view.url)
+
+                    remainingAttempts -= 1
+                    if (remainingAttempts > 0) {
+                        view.postDelayed(this, LOGIN_CONTEXT_RETRY_DELAY_MS)
+                    }
+                }
+            }
+        extractionRunnable = runnable
+        view.post(runnable)
+    }
+
+    private fun captureCookies(currentUrl: String?) {
+        val mergedCookie = mergeYouTubeCookies(cookieManager, currentUrl) ?: return
+        if (!hasCompleteYouTubeLoginCookies(mergedCookie) || mergedCookie == lastCapturedCookie) return
+
+        lastCapturedCookie = mergedCookie
+        onCookiesCaptured(mergedCookie)
+    }
+
+    private fun handleUrlLoading(
+        view: WebView,
+        url: String?,
+    ): Boolean {
+        val targetUrl = url?.takeIf(String::isNotBlank) ?: return false
+        if (targetUrl.isYouTubeMusicStoreListingUrl()) return true
+        if (targetUrl.isWebViewLoadableUrl()) return false
+
+        targetUrl.intentWebViewUrl()?.takeUnless { it == view.url }?.let(view::loadUrl)
+        return true
+    }
+}
+
+private fun String.isWebViewLoadableUrl(): Boolean {
+    val scheme = runCatching { Uri.parse(this).scheme?.lowercase() }.getOrNull()
+    return scheme == "http" ||
+        scheme == "https" ||
+        scheme == "javascript" ||
+        scheme == "data" ||
+        scheme == "blob"
+}
+
+private fun String.intentWebViewUrl(): String? {
+    val parsedIntent =
+        runCatching { Intent.parseUri(this, Intent.URI_INTENT_SCHEME) }.getOrNull()
+    return sequenceOf(
+        parsedIntent?.dataString,
+        intentUriAsHttpsUrl(),
+        parsedIntent
+            ?.getStringExtra("browser_fallback_url")
+            ?.takeUnless(String::isYouTubeMusicStoreListingUrl),
+    ).firstOrNull { it?.isHttpUrl() == true }
+}
+
+private fun String.intentUriAsHttpsUrl(): String? {
+    val intentUri = runCatching { Uri.parse(this) }.getOrNull() ?: return null
+    if (!intentUri.scheme.equals("intent", ignoreCase = true)) return null
+
+    val authority = intentUri.encodedAuthority ?: return null
+    val path = intentUri.encodedPath.orEmpty()
+    val query = intentUri.encodedQuery?.let { "?$it" }.orEmpty()
+    return "https://$authority$path$query"
+}
+
+private fun String.isHttpUrl(): Boolean {
+    val scheme = runCatching { Uri.parse(this).scheme?.lowercase() }.getOrNull()
+    return scheme == "http" || scheme == "https"
+}
+
+private fun String.isYouTubeMusicStoreListingUrl(): Boolean {
+    val uri = runCatching { Uri.parse(this) }.getOrNull() ?: return false
+    return uri.host.equals("play.google.com", ignoreCase = true) &&
+        uri.path.equals("/store/apps/details", ignoreCase = true) &&
+        uri.getQueryParameter("id") == YOUTUBE_MUSIC_PACKAGE_NAME
+}
+
+private fun String?.isYouTubeUrl(): Boolean {
+    val host = this?.let(Uri::parse)?.host?.lowercase() ?: return false
+    return host == "youtube.com" || host.endsWith(".youtube.com")
 }
 
 private fun mergeYouTubeCookies(
