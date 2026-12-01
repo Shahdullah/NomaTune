@@ -161,7 +161,11 @@ fun LoginScreen(
             putExtra(Intent.EXTRA_TEXT, "NomaTune sign-in WebView log:\n\n$text")
             putExtra(Intent.EXTRA_SUBJECT, "NomaTune sign-in WebView log")
         }
-        appContext.startActivity(Intent.createChooser(intent, "Share WebView log"))
+        // applicationContext is not an Activity, so the chooser needs NEW_TASK.
+        val chooser = Intent.createChooser(intent, "Share WebView log")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { appContext.startActivity(chooser) }
+            .onFailure { Timber.tag("LoginWebView").e(it, "could not open the share sheet") }
     }
 
     // A new renderer means a new WebView: the crashed one can never be reloaded.
