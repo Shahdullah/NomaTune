@@ -171,8 +171,12 @@ android {
             // stay blank; v1.4.8 signed in fine because it was not debuggable. Nothing about
             // the login code changed since, only this flag.
             isDebuggable = false
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 must stay OFF here. ArchiveTune's debug build (the one whose login works) has
+            // minification disabled, and this debug APK is what gets installed on real phones.
+            // With R8 running, app code is obfuscated and repackaged - which is precisely the
+            // kind of modified client Google's sign-in page refuses to proceed with. Keep this
+            // build byte-for-byte as ArchiveTune ships it, and let the release build do R8.
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
