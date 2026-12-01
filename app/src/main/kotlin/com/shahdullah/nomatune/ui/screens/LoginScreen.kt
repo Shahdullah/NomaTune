@@ -14,7 +14,10 @@ package com.shahdullah.nomatune.ui.screens
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
 import android.content.Intent
 import android.webkit.WebResourceError
@@ -177,6 +180,15 @@ fun LoginScreen(
         factory = { context ->
             WebView(context).apply {
                 val cookieManager = CookieManager.getInstance()
+                // THE LIKELY CULPRIT. Google's sign-in flow hops accounts.google.com ->
+                // youtube.com and back. Without third-party cookies enabled on THIS WebView,
+                // the cookies set on that first hop are invisible on the hop back, so the page
+                // renders its chrome and then blanks out while it waits for a session it can
+                // never see. Every other WebView in this app already sets this; the login
+                // WebView never did. Enable it before the first load.
+                cookieManager.setAcceptCookie(true)
+                cookieManager.setAcceptThirdPartyCookies(this, true)
+                logWebView("third-party cookies enabled for the login WebView")
                 // Google's sign-in page runs BotGuard, a WebAssembly challenge. When the WebView's
                 // renderer process dies while running it, every phone shows the same thing: the
                 // page that was rendering turns into a blank white rectangle. Android's default
@@ -185,6 +197,14 @@ fun LoginScreen(
                 // Returning true claims the failure: the dead view is dropped and a new WebView
                 // (and renderer) is built, which loads the sign-in page again. If it dies a second
                 // time we stop retrying and say so, instead of dying with it.
+                // Google's page reports its own failures (CSP violations, blocked XHRs, BotGuard
+                // errors) to the JS console. Those never reach WebViewClient, so capture them.
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                        logWebView("console[${msg.messageLevel()}] ${msg.message()} @${msg.lineNumber()}")
+                        return true
+                    }
+                }
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                         super.onPageStarted(view, url, favicon)
@@ -329,17 +349,29 @@ fun LoginScreen(
         while (isActive) {
             delay(5000)
             val current = webView ?: continue
+            // Report EVERY tick, not only when the page looks blank. Silence was ambiguous:
+            // it could mean "page is fine", "JavaScript never ran", or "the DOM has text but
+            // nothing is painted". Those are three different bugs, so measure all of them.
+            logWebView(
+                "heartbeat: attached=${current.isAttachedToWindow} " +
+                    "visible=${current.visibility == android.view.View.VISIBLE} " +
+                    "size=${current.width}x${current.height} " +
+                    "hwAccel=${current.isHardwareAccelerated}"
+            )
             runCatching {
                 current.evaluateJavascript(
-                    "(document.body ? document.body.innerText.length : 0)"
+                    "(function(){try{var b=document.body;return JSON.stringify({" +
+                        "text:(b?b.innerText.length:-1)," +
+                        "html:(b?b.innerHTML.length:-1)," +
+                        "ready:document.readyState," +
+                        "url:location.href.substring(0,80)});}catch(e){return 'ERR:'+e;}})()"
                 ) { result ->
-                    val length = result?.trim()?.trim('"')?.toIntOrNull() ?: -1
-                    if (length == 0 && watchdogReloads < MAX_WATCHDOG_RELOADS) {
+                    logWebView("heartbeat-js: $result")
+                    val textLen = Regex("\"text\":(\\d+)").find(result ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                    if (textLen == 0 && watchdogReloads < MAX_WATCHDOG_RELOADS) {
                         watchdogReloads += 1
-                        logWebView("WATCHDOG: blank page detected (innerText=0), reload #$watchdogReloads")
+                        logWebView("WATCHDOG: empty page, reload #$watchdogReloads")
                         runCatching { current.reload() }
-                    } else if (length == 0) {
-                        logWebView("WATCHDOG: blank page, reload budget spent, leaving it")
                     }
                 }
             }
