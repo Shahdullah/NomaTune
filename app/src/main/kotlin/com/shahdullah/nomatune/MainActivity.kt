@@ -77,7 +77,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
@@ -165,6 +164,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.visibleEntries
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.window.core.layout.WindowSizeClass
@@ -278,6 +278,7 @@ import com.shahdullah.nomatune.onboarding.OnboardingScreenState
 import com.shahdullah.nomatune.onboarding.OnboardingViewModel
 import com.shahdullah.nomatune.ui.screens.LoginScreen
 import com.shahdullah.nomatune.ui.screens.Screens
+import com.shahdullah.nomatune.ui.screens.LOGIN_ROUTE
 import com.shahdullah.nomatune.ui.screens.buildLoginRoute
 import com.shahdullah.nomatune.ui.screens.navigationBuilder
 import com.shahdullah.nomatune.ui.screens.search.LocalSearchScreen
@@ -900,28 +901,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         } else {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                onboardingContentState.SaveableStateProvider("setup") {
-                                    OnboardingRoute(
-                                        viewModel = gateViewModel,
-                                        onLoginRequested = { showGateLogin = true },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                // Only offer the login shortcut on the first onboarding page.
-                                // It is not part of ArchiveTune's onboarding; it exists so the
-                                // login WebView stays reachable while it is being fixed.
-                                if (gateState.let { it as? OnboardingScreenState.Success }?.uiState?.currentPage == 0) {
-                                    TextButton(
-                                        onClick = { showGateLogin = true },
-                                        modifier =
-                                            Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .padding(bottom = 32.dp),
-                                    ) {
-                                        Text(stringResource(R.string.login))
-                                    }
-                                }
+                            onboardingContentState.SaveableStateProvider("setup") {
+                                OnboardingRoute(
+                                    viewModel = gateViewModel,
+                                    onLoginRequested = { showGateLogin = true },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                         }
                     }
@@ -1079,13 +1064,25 @@ class MainActivity : ComponentActivity() {
                     val floatingBarsBottomPadding = FloatingToolbarBottomPadding
                     val navVisibleHeight = NavigationBarHeight
                     val hazeState = rememberHazeState()
-                    // ArchiveTune wraps the scrollable content in Modifier.hazeSource(...) so the
-                    // floating bars actually have something to sample. Without it every
-                    // background style (glass/haze) has no input and renders as a flat tint,
-                    // which is why Connected and Standalone looked identical and Apple Music
-                    // looked invisible.
+                    // ArchiveTune MainActivity.kt:1020-1034. While the login WebView is on
+                    // screen the route is NOT registered as a haze source and the floating
+                    // bars do not source from it either. A WebView inside a hazeSource subtree
+                    // is asked for a blurred snapshot of a hardware layer it has not finished
+                    // drawing; the snapshot comes back with the text and hairlines (vector
+                    // content) but without the images and filled pills, which is exactly the
+                    // login page arriving with no Google mark and no Next button.
+                    val visibleBackStackEntries by navController.visibleEntries.collectAsStateWithLifecycle()
+                    val hasVisibleLoginWebView =
+                        remember(currentRoute, visibleBackStackEntries) {
+                            currentRoute?.substringBefore('?') == LOGIN_ROUTE ||
+                                visibleBackStackEntries.any { entry ->
+                                    entry.destination.route?.substringBefore('?') == LOGIN_ROUTE
+                                }
+                        }
                     val floatingBarsHazeSourceModifier =
-                        remember(hazeState) { Modifier.hazeSource(hazeState) }
+                        remember(hazeState, hasVisibleLoginWebView) {
+                            if (hasVisibleLoginWebView) Modifier else Modifier.hazeSource(hazeState)
+                        }
                     val navigationBarBackgroundStyle by rememberEnumPreference(
                         NavigationBarBackgroundStyleKey,
                         defaultValue = NavigationBarBackgroundStyle.GLASS,
@@ -1949,8 +1946,12 @@ class MainActivity : ComponentActivity() {
                                                     Modifier
                                                         .fillMaxSize()
                                                         // ArchiveTune registers the search overlay as a haze source
-                                                        // too, so the bars have content to sample while searching.
-                                                        .hazeSource(hazeState, zIndex = 1f)
+                                                        // too, so the bars have content to sample while searching -
+                                                        // but never while the login WebView is on screen.
+                                                        .then(
+                                                            if (hasVisibleLoginWebView) Modifier
+                                                            else Modifier.hazeSource(hazeState, zIndex = 1f)
+                                                        )
                                                         .padding(bottom = if(!playerBottomSheetState.isDismissed) MiniPlayerHeight else 0.dp)
                                                         .navigationBarsPadding(),
                                             ) { searchSource ->
