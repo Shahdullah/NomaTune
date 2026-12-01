@@ -77,6 +77,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
@@ -271,6 +272,10 @@ import com.shahdullah.nomatune.ui.menu.YouTubeSongMenu
 import com.shahdullah.nomatune.ui.back.BackOwnershipPolicy
 import com.shahdullah.nomatune.ui.player.BottomSheetPlayer
 import com.shahdullah.nomatune.ui.screens.LOGIN_URL_ARGUMENT
+import com.shahdullah.nomatune.ui.screens.onboarding.OnboardingRoute
+import com.shahdullah.nomatune.onboarding.OnboardingScreenState
+import com.shahdullah.nomatune.onboarding.OnboardingViewModel
+import com.shahdullah.nomatune.ui.screens.LoginScreen
 import com.shahdullah.nomatune.ui.screens.Screens
 import com.shahdullah.nomatune.ui.screens.buildLoginRoute
 import com.shahdullah.nomatune.ui.screens.navigationBuilder
