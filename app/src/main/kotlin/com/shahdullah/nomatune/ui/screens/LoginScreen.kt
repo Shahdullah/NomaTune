@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -114,6 +115,7 @@ fun LoginScreen(
     startUrl: String? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
     var visitorData by rememberPreference(VisitorDataKey, "")
     var dataSyncId by rememberPreference(DataSyncIdKey, "")
     var innerTubeCookie by rememberPreference(InnerTubeCookieKey, "")
@@ -144,7 +146,7 @@ fun LoginScreen(
         val line = "[$stamp] $message"
         Timber.tag("LoginWebView").d(line)
         runCatching {
-            val file = File(context.filesDir, WEBVIEW_LOG_FILE)
+            val file = File(appContext.filesDir, WEBVIEW_LOG_FILE)
             file.appendText(line + "\n")
         }
     }
@@ -152,14 +154,14 @@ fun LoginScreen(
     // Share the diagnostic log so it can be sent for analysis.
     fun shareWebViewLog() {
         val text = runCatching {
-            File(context.filesDir, WEBVIEW_LOG_FILE).readText()
+            File(appContext.filesDir, WEBVIEW_LOG_FILE).readText()
         }.getOrDefault("(log is empty)")
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "NomaTune sign-in WebView log:\n\n$text")
             putExtra(Intent.EXTRA_SUBJECT, "NomaTune sign-in WebView log")
         }
-        context.startActivity(Intent.createChooser(intent, "Share WebView log"))
+        appContext.startActivity(Intent.createChooser(intent, "Share WebView log"))
     }
 
     // A new renderer means a new WebView: the crashed one can never be reloaded.
@@ -381,13 +383,21 @@ fun LoginScreen(
                     pageError = null
                     webView?.reload()
                 },
+                onLongClick = {
+                    logWebView("manual reload requested (long press)")
+                    pageError = null
+                    webView?.reload()
+                },
             ) {
                 Icon(
                     painterResource(R.drawable.sync),
                     contentDescription = stringResource(R.string.reload),
                 )
             }
-            IconButton(onClick = { shareWebViewLog() }) {
+            IconButton(
+                onClick = { shareWebViewLog() },
+                onLongClick = { shareWebViewLog() },
+            ) {
                 Icon(
                     painterResource(R.drawable.share),
                     contentDescription = stringResource(R.string.share_log),
