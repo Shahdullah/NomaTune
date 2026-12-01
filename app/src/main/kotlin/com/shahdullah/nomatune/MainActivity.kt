@@ -164,7 +164,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.compose.visibleEntries
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.window.core.layout.WindowSizeClass
@@ -1071,14 +1070,8 @@ class MainActivity : ComponentActivity() {
                     // drawing; the snapshot comes back with the text and hairlines (vector
                     // content) but without the images and filled pills, which is exactly the
                     // login page arriving with no Google mark and no Next button.
-                    val visibleBackStackEntries by navController.visibleEntries.collectAsStateWithLifecycle()
                     val hasVisibleLoginWebView =
-                        remember(currentRoute, visibleBackStackEntries) {
-                            currentRoute?.substringBefore('?') == LOGIN_ROUTE ||
-                                visibleBackStackEntries.any { entry ->
-                                    entry.destination.route?.substringBefore('?') == LOGIN_ROUTE
-                                }
-                        }
+                        currentRoute?.substringBefore('?') == LOGIN_ROUTE
                     val floatingBarsHazeSourceModifier =
                         remember(hazeState, hasVisibleLoginWebView) {
                             if (hasVisibleLoginWebView) Modifier else Modifier.hazeSource(hazeState)
