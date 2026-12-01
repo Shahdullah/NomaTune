@@ -16,6 +16,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.shahdullah.nomatune.constants.AccountSessionIndexKey
 import com.shahdullah.nomatune.constants.AccountChannelHandleKey
 import com.shahdullah.nomatune.constants.AccountEmailKey
 import com.shahdullah.nomatune.constants.AccountNameKey
@@ -41,6 +42,7 @@ fun Preferences.toPlaybackAuthState(): PlaybackAuthState {
         cookie = cookie,
         visitorData = this[VisitorDataKey],
         dataSyncId = this[DataSyncIdKey],
+        accountIndex = this[AccountSessionIndexKey],
         // A web PoToken is bound to the session it was minted in. Carrying one into a signed-out
         // request makes YouTube answer "Please sign in" for every client, so it is only ever
         // valid alongside the login cookie it was minted for.
@@ -72,6 +74,17 @@ fun MutablePreferences.clearPlaybackLoginContext() {
 }
 
 fun PlaybackAuthState.withoutPlaybackLoginContext(): PlaybackAuthState = copy(dataSyncId = null).normalized()
+
+// Ported from ArchiveTune, verbatim in behaviour: the session index is stored only when it is
+// a real (non-negative) index, otherwise any stale value is removed.
+fun MutablePreferences.putAccountSessionIndex(value: Int?) {
+    val normalized = value?.takeIf { it >= 0 }
+    if (normalized == null) {
+        remove(AccountSessionIndexKey)
+    } else {
+        this[AccountSessionIndexKey] = normalized
+    }
+}
 
 fun MutablePreferences.putLegacyPoToken(value: String?) {
     val normalized = value?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }

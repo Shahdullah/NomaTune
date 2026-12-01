@@ -45,6 +45,10 @@ val CropThumbnailToSquareKey = booleanPreferencesKey("cropThumbnailToSquare")
 val AodThumbnailShapeKey = stringPreferencesKey("aodThumbnailShape")
 val AodThumbnailSizeKey = floatPreferencesKey("aodThumbnailSize")
 val AodThumbnailShapeRotationKey = intPreferencesKey("aodThumbnailShapeRotation")
+
+// Ported from ArchiveTune. Holds the Google account index the login cookie resolves to;
+// part of the login repository port.
+val AccountSessionIndexKey = intPreferencesKey("accountSessionIndex")
 val AodShowThumbnailKey = booleanPreferencesKey("aodShowThumbnail")
 val AodShowArtistKey = booleanPreferencesKey("aodShowArtist")
 val AodShowAlbumKey = booleanPreferencesKey("aodShowAlbum")

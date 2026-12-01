@@ -30,6 +30,8 @@ data class SavedAccount(
     val dataSyncId: String,
     val ytmSync: Boolean,
     val selectedYtmPlaylists: String,
+    // Ported from ArchiveTune: the Google account index this saved session belongs to.
+    val accountIndex: Int? = null,
 )
 
 private val savedAccountJson = Json { ignoreUnknownKeys = true }

@@ -1635,6 +1635,24 @@ object YouTube {
             .jsonPrimitive.content
     }
 
+    private val SIGNED_IN_PAGE_REGEX = Regex("\"LOGGED_IN\"\\s*:\\s*true")
+    private val SESSION_INDEX_REGEX = Regex("\"SESSION_INDEX\"\\s*:\\s*\"?(\\d+)")
+
+    // Ported from ArchiveTune. Verifies the cookie is accepted and reads the account index the
+    // cookie resolves to, which the login repository needs in order to build a correct auth state.
+    suspend fun accountSessionIndex(authState: PlaybackAuthState = currentPlaybackAuthState()): Result<Int> =
+        runCatching {
+            check(authState.hasLoginCookie) { "YouTube login cookie is missing" }
+            val page = innerTube.getSignedInMusicPage(authState).bodyAsText()
+            check(SIGNED_IN_PAGE_REGEX.containsMatchIn(page)) { "YouTube Music did not accept the login cookie" }
+            SESSION_INDEX_REGEX
+                .find(page)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+                ?: throw IllegalStateException("YouTube Music session index is missing")
+        }
+
     suspend fun accountInfo(): Result<AccountInfo> = runCatching {
         val response = innerTube.accountMenu(WEB_REMIX).body<AccountMenuResponse>()
         val accountInfo = response.actions.firstOrNull()

@@ -1,3 +1,8 @@
+import com.shahdullah.nomatune.viewmodels.LoginViewModel
+import com.shahdullah.nomatune.viewmodels.LoginScreenState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.LaunchedEffect
 /*
  * NomaTune (2026)
  * © Shahdullah — github.com/shahdullah
@@ -41,25 +46,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
 import com.shahdullah.nomatune.LocalPlayerAwareWindowInsets
 import com.shahdullah.nomatune.R
-import com.shahdullah.nomatune.constants.AccountChannelHandleKey
-import com.shahdullah.nomatune.constants.AccountEmailKey
-import com.shahdullah.nomatune.constants.AccountNameKey
-import com.shahdullah.nomatune.constants.DataSyncIdKey
-import com.shahdullah.nomatune.constants.InnerTubeCookieKey
-import com.shahdullah.nomatune.constants.VisitorDataKey
 import com.shahdullah.nomatune.ui.component.IconButton
 import com.shahdullah.nomatune.ui.utils.backToMain
-import com.shahdullah.nomatune.utils.PreferenceStore
-import com.shahdullah.nomatune.utils.dataStore
-import com.shahdullah.nomatune.utils.putLegacyPoToken
-import com.shahdullah.nomatune.utils.rememberPreference
-import com.shahdullah.nomatune.utils.reportException
 import com.shahdullah.nomatune.utils.resetAuthWebViewSession
-import com.shahdullah.nomatune.innertube.YouTube
 import com.shahdullah.nomatune.innertube.utils.hasCompleteYouTubeLoginCookies
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.launch
 
 const val LOGIN_ROUTE = "login"
 const val LOGIN_URL_ARGUMENT = "url"
@@ -85,24 +75,31 @@ private val YOUTUBE_COOKIE_URLS =
     )
 
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class, DelicateCoroutinesApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     navController: NavController,
     startUrl: String? = null,
+    onLoginComplete: (() -> Unit)? = null,
+    onNavigateBack: (() -> Unit)? = null,
+    viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
-    var visitorData by rememberPreference(VisitorDataKey, "")
-    var dataSyncId by rememberPreference(DataSyncIdKey, "")
-    var innerTubeCookie by rememberPreference(InnerTubeCookieKey, "")
-    var accountName by rememberPreference(AccountNameKey, "")
-    var accountEmail by rememberPreference(AccountEmailKey, "")
-    var accountChannelHandle by rememberPreference(AccountChannelHandleKey, "")
-
-    var hasNavigated by remember { mutableStateOf(false) }
+    val screenState by viewModel.screenState.collectAsStateWithLifecycle()
+    val loginSuccessMessage = stringResource(R.string.login_success)
     var webView by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(screenState, loginSuccessMessage) {
+        if (screenState is LoginScreenState.Success) {
+            Toast.makeText(context, loginSuccessMessage, Toast.LENGTH_SHORT).show()
+            if (onLoginComplete != null) {
+                onLoginComplete()
+            } else {
+                navController.navigateUp()
+            }
+        }
+    }
 
     AndroidView(
         modifier =
@@ -115,24 +112,7 @@ fun LoginScreen(
                 webViewClient =
                     YouTubeLoginWebViewClient(
                         cookieManager = cookieManager,
-                        onCookiesCaptured = { mergedCookie ->
-                            innerTubeCookie = mergedCookie
-                            coroutineScope.launch {
-                                YouTube.accountInfo().onSuccess {
-                                    accountName = it.name
-                                    accountEmail = it.email.orEmpty()
-                                    accountChannelHandle = it.channelHandle.orEmpty()
-
-                                    if (!hasNavigated) {
-                                        hasNavigated = true
-                                        Toast.makeText(context, R.string.login_success, Toast.LENGTH_SHORT).show()
-                                        navController.navigateUp()
-                                    }
-                                }.onFailure {
-                                    reportException(it)
-                                }
-                            }
-                        },
+                        onCookiesCaptured = viewModel::onCookiesCaptured,
                     )
                 settings.apply {
                     javaScriptEnabled = true
@@ -146,37 +126,22 @@ fun LoginScreen(
                     object {
                         @JavascriptInterface
                         fun onRetrieveVisitorData(newVisitorData: String?) {
-                            if (!newVisitorData.isNullOrBlank()) {
-                                loginWebView.post {
-                                    visitorData = newVisitorData
-                                }
+                            loginWebView.post {
+                                viewModel.onVisitorDataExtracted(newVisitorData)
                             }
                         }
 
                         @JavascriptInterface
                         fun onRetrieveDataSyncId(newDataSyncId: String?) {
-                            if (!newDataSyncId.isNullOrBlank()) {
-                                loginWebView.post {
-                                    dataSyncId = newDataSyncId
-                                }
+                            loginWebView.post {
+                                viewModel.onDataSyncIdExtracted(newDataSyncId)
                             }
                         }
 
                         @JavascriptInterface
                         fun onRetrieveAccountIndex(newAccountIndex: String?) {
-                            // NomaTune does not persist a session index preference; the value is
-                            // read from the cookie string when the account is loaded, so there is
-                            // nothing to store here. Kept so the shared JS script stays identical.
-                        }
-
-                        @JavascriptInterface
-                        fun onRetrievePoToken(newPoToken: String?) {
-                            if (!newPoToken.isNullOrBlank()) {
-                                loginWebView.post {
-                                    PreferenceStore.launchEdit(context.dataStore) {
-                                        putLegacyPoToken(newPoToken)
-                                    }
-                                }
+                            loginWebView.post {
+                                viewModel.onAccountIndexExtracted(newAccountIndex)
                             }
                         }
                     },
@@ -205,8 +170,20 @@ fun LoginScreen(
         title = { Text(stringResource(R.string.login)) },
         navigationIcon = {
             IconButton(
-                onClick = navController::navigateUp,
-                onLongClick = navController::backToMain,
+                onClick = {
+                    if (onNavigateBack != null) {
+                        onNavigateBack()
+                    } else {
+                        navController.navigateUp()
+                    }
+                },
+                onLongClick = {
+                    if (onNavigateBack != null) {
+                        onNavigateBack()
+                    } else {
+                        navController.backToMain()
+                    }
+                },
             ) {
                 Icon(
                     painterResource(R.drawable.arrow_back),
@@ -216,8 +193,12 @@ fun LoginScreen(
         },
     )
 
-    BackHandler(enabled = webView?.canGoBack() == true) {
-        webView?.goBack()
+    BackHandler(enabled = onNavigateBack != null || webView?.canGoBack() == true) {
+        if (webView?.canGoBack() == true) {
+            webView?.goBack()
+        } else {
+            onNavigateBack?.invoke()
+        }
     }
 }
 
