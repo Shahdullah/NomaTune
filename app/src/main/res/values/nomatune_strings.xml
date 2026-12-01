@@ -530,7 +530,6 @@
     <string name="login_success">Logged in successfully</string>
     <string name="login_webview_failed">The sign-in page stopped responding. Close this screen and open Sign in again.</string>
     <string name="login_page_failed">The sign-in page could not be loaded.</string>
-    <string name="retry">Retry</string>
     <string name="reload">Reload</string>
     <string name="share_log">Share WebView log</string>
     <string name="ai_integration">AI Integration</string>
