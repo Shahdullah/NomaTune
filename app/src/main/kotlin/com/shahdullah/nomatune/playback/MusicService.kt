@@ -5377,6 +5377,13 @@ class MusicService :
             // host published before answering was discarded, so the guest stopped maintaining
             // its queue and stayed on the old song until the request timed out. The frame is now
             // always applied; the pending request only decides whether the host has answered.
+            //
+            // A frame that predates the request describes the party BEFORE the guest acted, so
+            // applying it drags the guest back to where it just came from - the visible "my seek
+            // jumped back, so I pressed again" loop. Those frames are skipped. The only thing
+            // that needs waiting for here is a frame the host publishes after the request, and
+            // that is a fraction of a second away because the host republishes on control.
+            if (!answered) return
         }
 
         val lastSentAt = togetherLastAppliedRoomStateSentAtElapsedMs
@@ -5549,8 +5556,17 @@ class MusicService :
                         //
                         // A small gap waits for the cooldown so ordinary latency is not chased.
                         // A large one is corrected immediately, every time, until it is closed.
+                        // A tiny gap still waits out the cooldown so ordinary latency is not
+                        // chased. Anything worth calling a jump is corrected at once, every time:
+                        // the old three-second gate applied to a two-second gap and a
+                        // thirty-second one alike, so a scrub that landed awkwardly sat wrong for
+                        // seconds before anything looked at it again.
                         val badlyBehind = drift > FarBehindThresholdMs
-                        val mayCorrect = badlyBehind || nowElapsed - togetherLastDriftCorrectionAtElapsedMs > 3_000L
+                        val worthCorrectingNow = drift > 2_000L
+                        val mayCorrect =
+                            badlyBehind ||
+                                worthCorrectingNow ||
+                                nowElapsed - togetherLastDriftCorrectionAtElapsedMs > 3_000L
                         val threshold = if (state.isPlaying) 1_500L else 400L
                         // Never seek while the player has nothing buffered: repositioning a
                         // buffering player restarts the fetch, which is how a guest that was
@@ -7118,10 +7134,29 @@ private fun onMediaItemTransitionInternal() {
         val joined = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined ?: return
         if (joined.role !is com.shahdullah.nomatune.together.TogetherRole.Guest) return
         if (!joined.roomState.settings.allowGuestsToControlPlayback) return
-        if (isTogetherApplyingRemote() || togetherAwaitingActorEcho.get()) return
+        if (isTogetherApplyingRemote()) return
 
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now < togetherSuppressEchoUntilElapsedMs) return
+        // Show the move on this phone straight away. Without this the guest drags its thumb,
+        // the player jumps back to the host's old position on the next frame, and the seek only
+        // sticks once the host's answer arrives - which is what made a guest scrub feel like it
+        // needed two or three goes. The host's answer still arrives a fraction of a second later
+        // and is authoritative; this only fills the gap.
+        if (kotlin.math.abs(player.currentPosition - positionMs) > 250L) {
+            player.seekTo(positionMs.coerceAtLeast(0L))
+        }
+
+        // The echo flags are deliberately NOT consulted here.
+        //
+        // AwaitingActorEcho is set the moment the host answers a control request and is only
+        // cleared 1.5 s later. Checking it meant every scrub made while that timer ran was
+        // thrown away silently - the "guest has to try two or three times, and each try costs
+        // five to ten seconds" report. togetherSuppressEchoUntilElapsedMs added another 1.2 s
+        // window closed for the same reason.
+        //
+        // Neither guard is needed for a seek. A seek changes no queue row, so it cannot come
+        // back as an echo of itself; the only thing these flags must keep out is a seek this
+        // phone is currently applying on the host's behalf, which isTogetherApplyingRemote
+        // already covers.
 
         val trackId = player.currentMediaItem?.metadata?.id?.trim().orEmpty()
         requestTogetherControl(
