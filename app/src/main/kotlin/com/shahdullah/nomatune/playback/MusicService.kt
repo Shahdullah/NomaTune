@@ -5469,8 +5469,13 @@ class MusicService :
                     // queue is still replaced, but the playing item is left alone.
                     player.setMediaItems(desiredItems, startIndex, targetPos)
                     player.prepare()
-                    player.repeatMode = state.repeatMode
-                    player.shuffleModeEnabled = state.shuffleEnabled
+                    // A guest never advances its own queue. Looping the current track means the
+                    // player cannot roll on to the next row by itself, so no AUTO transition is
+                    // ever manufactured here - the party moves, and this phone follows. The
+                    // repeat/shuffle the listener sees is still the party's, drawn from the room
+                    // state; this is only what the player is told to do underneath.
+                    player.repeatMode = Player.REPEAT_MODE_ONE
+                    player.shuffleModeEnabled = false
                     player.playWhenReady = state.isPlaying
                     togetherLastRemoteAppliedIndex = startIndex
                 } else {
@@ -5497,8 +5502,10 @@ class MusicService :
                         // to correct at once rather than waiting out the three-second window.
                         togetherLastDriftCorrectionAtElapsedMs = 0L
                     } else if (stateChanged) {
-                        if (player.repeatMode != state.repeatMode) player.repeatMode = state.repeatMode
-                        if (player.shuffleModeEnabled != state.shuffleEnabled) player.shuffleModeEnabled = state.shuffleEnabled
+                        // Same reason as above: the player loops the party's current track
+                        // rather than being allowed to advance on its own.
+                        if (player.repeatMode != Player.REPEAT_MODE_ONE) player.repeatMode = Player.REPEAT_MODE_ONE
+                        if (player.shuffleModeEnabled) player.shuffleModeEnabled = false
                         if (player.playWhenReady != state.isPlaying) {
                             player.playWhenReady = state.isPlaying
                         }
@@ -5815,6 +5822,23 @@ class MusicService :
                 }
             }
     }
+
+    /**
+     * True while this phone is actually in a party - hosting or joined. Used to keep a task
+     * removal from ending a session the relay still considers live.
+     */
+    private fun hasLiveTogetherSession(): Boolean =
+        when (val state = togetherSessionState.value) {
+            is com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline,
+            is com.shahdullah.nomatune.together.TogetherSessionState.Hosting,
+            -> true
+
+            is com.shahdullah.nomatune.together.TogetherSessionState.Joined ->
+                state.role is com.shahdullah.nomatune.together.TogetherRole.Host ||
+                    state.role is com.shahdullah.nomatune.together.TogetherRole.Guest
+
+            else -> false
+        }
 
     private suspend fun stopTogetherInternal() {
         // The event jobs are cancelled a few lines down, and a cancelled collector never runs
@@ -6535,11 +6559,14 @@ class MusicService :
                         )
                     },
                 )
-            } else {
-                // AUTO / REPEAT / PLAYLIST_CHANGED: this phone moved the queue itself. Undo it
-                // and go back to where the party is.
-                scope.launch(SilentHandler) { applyRemoteRoomState(joined.roomState, force = true) }
             }
+            // AUTO / REPEAT / PLAYLIST_CHANGED used to force a revert here. That revert
+            // skipped every staleness check and re-applied the OLD room state with force, so
+            // when the guest deliberately changed song its own transition immediately undid
+            // the host's answer and put it back on the old track at the old position - the
+            // "host at 0:29, guest stuck at 3:08" report. A guest no longer advances itself at
+            // all (below), so there is nothing to revert.
+            
         }
     }
 
@@ -8240,7 +8267,16 @@ private fun onMediaItemTransitionInternal() {
                     return
                 }
 
-                if (isHostSessionActive && isPlaybackInactive) {
+                // A party must survive the app being swiped away.
+                //
+                // This branch ended a live party whenever the host removed the app from
+                // Recents while its own player happened to be idle - which is the normal state
+                // during a pause, or right after a track ends. Both phones then showed
+                // "1 connected", the guest briefly saw "2 connected" as the relay reconciled,
+                // and the activity log filled with a transfer and a leave nobody performed.
+                // The relay notices a host that has really gone by its own socket timeout;
+                // guessing from a task removal is what broke a party that was still running.
+                if (isHostSessionActive && isPlaybackInactive && !hasLiveTogetherSession()) {
                     runCatching { scope.launch { stopTogetherInternal() } }
                     runCatching { togetherSessionState.value = com.shahdullah.nomatune.together.TogetherSessionState.Idle }
                     stopSelf()
