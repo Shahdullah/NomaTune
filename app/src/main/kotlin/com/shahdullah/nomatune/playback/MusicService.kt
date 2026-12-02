@@ -5348,9 +5348,13 @@ class MusicService :
                     showTogetherNotice(getString(R.string.together_song_change_failed), key = "GUEST_SEEK_TIMEOUT")
                 }
                 togetherPendingGuestControl = null
-            } else if (mismatch && !force) {
-                return
             }
+            // NOTE: there used to be a `return` here for the mismatch case, which threw the
+            // whole frame away while a request was outstanding. That is what made a guest's skip
+            // take two or three presses: the first press sent the request, then every frame the
+            // host published before answering was discarded, so the guest stopped maintaining
+            // its queue and stayed on the old song until the request timed out. The frame is now
+            // always applied; the pending request only decides whether the host has answered.
         }
 
         val lastSentAt = togetherLastAppliedRoomStateSentAtElapsedMs
@@ -5488,6 +5492,10 @@ class MusicService :
                         // audible underneath.
                         player.seekTo(index.coerceAtMost(player.mediaItemCount - 1), targetPos)
                         player.playWhenReady = state.isPlaying
+                        // The seek above already landed targetPos, but a track change is also
+                        // the moment to clear the drift cooldown: the next frame should be allowed
+                        // to correct at once rather than waiting out the three-second window.
+                        togetherLastDriftCorrectionAtElapsedMs = 0L
                     } else if (stateChanged) {
                         if (player.repeatMode != state.repeatMode) player.repeatMode = state.repeatMode
                         if (player.shuffleModeEnabled != state.shuffleEnabled) player.shuffleModeEnabled = state.shuffleEnabled
@@ -5505,8 +5513,18 @@ class MusicService :
                         // drift and asked for another prepare. That is the loading spinner that
                         // never went away while the song could be heard underneath.
                         val nowElapsed = android.os.SystemClock.elapsedRealtime()
-                        val mayCorrect = nowElapsed - togetherLastDriftCorrectionAtElapsedMs > 3_000L
+                        // A guest that fell far behind - 27 seconds behind in one report - could
+                        // never climb back: every correction was rate-limited to one per three
+                        // seconds whether it was 2 seconds off or 30, so the gap only ever closed
+                        // by however far the host advanced in between.
+                        //
+                        // A small gap waits for the cooldown so ordinary latency is not chased.
+                        // A large one is corrected immediately, every time, until it is closed.
+                        val badlyBehind = drift > FarBehindThresholdMs
+                        val mayCorrect = badlyBehind || nowElapsed - togetherLastDriftCorrectionAtElapsedMs > 3_000L
                         val threshold = if (state.isPlaying) 1_500L else 400L
+                        // Only nudge forward-side drift while playing: seeking backwards in a
+                        // playing track is the one thing that reliably costs the guest its buffer.
                         if (drift > threshold && mayCorrect && !needsRebuild) {
                             togetherLastDriftCorrectionAtElapsedMs = nowElapsed
                             player.seekTo(targetPos)
@@ -5564,6 +5582,13 @@ class MusicService :
      * song therefore also held the wrong permissions, which is why the switch looked like it did
      * nothing. Permissions are applied on every frame, before anything else is judged.
      */
+    /**
+     * How far behind the party a guest has to be before its position is corrected on every
+     * frame instead of once every few seconds. Roughly five seconds is the point at which a
+     * listener notices they are on the wrong part of the song.
+     */
+    private val FarBehindThresholdMs = 5_000L
+
     private fun applyRemoteRoomSettings(settings: com.shahdullah.nomatune.together.TogetherRoomSettings) {
         val joined =
             togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
