@@ -5430,14 +5430,25 @@ class MusicService :
                 // computed for it: the hash is over ids, and a re-publish can carry the same
                 // ids with a blank hash while the player is being rebuilt.
                 val sameTracks = desiredIds.isNotEmpty() && desiredIds == localIds
+                // Only the song that is actually playing decides whether this phone has to
+                // rebuild. The old test also fired on a queue that merely differed behind or
+                // ahead of the current row - a duplicate id, one extra row, a re-publish with a
+                // blank hash - and every rebuild calls prepare(), which is the spinner. A guest
+                // holding the right song must never be restarted because the rows around it
+                // moved.
+                val desiredCurrentId = desiredIds.getOrNull(state.currentIndex.coerceAtLeast(0))
+                val localCurrentId =
+                    player.currentMediaItem?.metadata?.id ?: player.currentMediaItem?.mediaId
+                val wrongSongPlaying =
+                    desiredCurrentId != null &&
+                        localCurrentId != null &&
+                        desiredCurrentId != localCurrentId
+                val missingQueue =
+                    player.mediaItemCount == 0 && desiredItems.isNotEmpty()
                 val needsRebuild =
                     desiredItems.isNotEmpty() &&
                         !sameTracks &&
-                        (
-                            desiredIds.size != localIds.size ||
-                                (desiredHash.isNotBlank() && desiredHash != localHash) ||
-                                (desiredHash.isBlank() && desiredIds != localIds)
-                        )
+                        (wrongSongPlaying || missingQueue)
 
                 if (desiredItems.isNotEmpty() && needsRebuild) {
                     togetherLastAppliedQueueHash = desiredHash.ifBlank { localHash }
@@ -5456,19 +5467,8 @@ class MusicService :
                     // was already full and shows a spinner for as long as the source takes to
                     // come back - which is the "loads ten seconds and never moves" report. The
                     // queue is still replaced, but the playing item is left alone.
-                    val alreadyOnStart =
-                        player.mediaItemCount > 0 &&
-                            player.currentMediaItemIndex == startIndex &&
-                            (player.currentMediaItem?.metadata?.id ?: player.currentMediaItem?.mediaId) ==
-                            (desiredItems[startIndex].metadata?.id ?: desiredItems[startIndex].mediaId)
                     player.setMediaItems(desiredItems, startIndex, targetPos)
-                    // setMediaItems puts the player back to idle, so a prepare is unavoidable here.
-                    // What this avoids is the pointless churn: a rebuild that lands on the same
-                    // song no longer restarts the search for the source from zero.
                     player.prepare()
-                    if (alreadyOnStart) {
-                        player.seekTo(startIndex, targetPos)
-                    }
                     player.repeatMode = state.repeatMode
                     player.shuffleModeEnabled = state.shuffleEnabled
                     player.playWhenReady = state.isPlaying
@@ -5523,27 +5523,46 @@ class MusicService :
                         val badlyBehind = drift > FarBehindThresholdMs
                         val mayCorrect = badlyBehind || nowElapsed - togetherLastDriftCorrectionAtElapsedMs > 3_000L
                         val threshold = if (state.isPlaying) 1_500L else 400L
-                        // Only nudge forward-side drift while playing: seeking backwards in a
-                        // playing track is the one thing that reliably costs the guest its buffer.
-                        if (drift > threshold && mayCorrect && !needsRebuild) {
+                        // Never seek while the player has nothing buffered: repositioning a
+                        // buffering player restarts the fetch, which is how a guest that was
+                        // merely late turned into a guest that never started. Let it finish
+                        // loading first; the next frame will place it.
+                        val stillLoading =
+                            player.playbackState == Player.STATE_BUFFERING ||
+                                player.playbackState == Player.STATE_IDLE
+                        if (drift > threshold && mayCorrect && !needsRebuild && !stillLoading) {
                             togetherLastDriftCorrectionAtElapsedMs = nowElapsed
                             player.seekTo(targetPos)
                         }
                     }
+                    // The party is playing; this phone must be playing. A guest left paused or
+                    // idle - the exact state the screenshot showed, spinner in the play button
+                    // while the host counted up - never recovers on its own, because nothing
+                    // else ever sets playWhenReady again.
+                    if (state.isPlaying && !player.playWhenReady) {
+                        player.playWhenReady = true
+                    }
+                    if (state.isPlaying && player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                        player.playWhenReady = true
+                    }
                     togetherLastRemoteAppliedIndex = index
 
-                    // Fill in whatever the player is missing behind the current window, in the
-                    // host's order. Adding only rows the player does not already have keeps
-                    // the current item where it is and does not restart playback.
+                    // A queue that arrived only partly the first time - the host had not finished
+                    // publishing it - leaves this phone holding fewer rows than the party. Adding
+                    // the tail keeps the playing item where it is and does not restart playback.
                     if (player.mediaItemCount < desiredItems.size) {
                         // Queue ids repeat; compare the party queue in order against the rows
                         // the player has, and add the ones after its last row.
+                        // Append from the end of what this phone already holds, not from the
+                        // last id that was missing. Ids repeat in a party queue, so indexOfLast
+                        // pointed at a row near the end and everything between the player's real
+                        // length and that row was skipped - the guest ended up with a queue whose
+                        // current item sat at an index the party had never given it. Appending in
+                        // order keeps the playing item where it is.
                         val have = player.mediaItems.mapNotNull { it.metadata?.id ?: it.mediaId }
-                        val missingFrom = desiredIds.indexOfLast { it !in have }
-                        if (missingFrom >= 0) {
-                            desiredItems.drop(have.size.coerceAtMost(desiredItems.size)).forEach { item ->
-                                player.addMediaItem(item)
-                            }
+                        desiredItems.drop(have.size.coerceAtMost(desiredItems.size)).forEach { item ->
+                            player.addMediaItem(item)
                         }
                     }
                 }
