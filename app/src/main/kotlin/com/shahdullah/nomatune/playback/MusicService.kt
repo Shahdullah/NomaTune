@@ -5491,13 +5491,8 @@ class MusicService :
                     // queue is still replaced, but the playing item is left alone.
                     player.setMediaItems(desiredItems, startIndex, targetPos)
                     player.prepare()
-                    // A guest never advances its own queue. Looping the current track means the
-                    // player cannot roll on to the next row by itself, so no AUTO transition is
-                    // ever manufactured here - the party moves, and this phone follows. The
-                    // repeat/shuffle the listener sees is still the party's, drawn from the room
-                    // state; this is only what the player is told to do underneath.
-                    player.repeatMode = Player.REPEAT_MODE_ONE
-                    player.shuffleModeEnabled = false
+                    player.repeatMode = state.repeatMode
+                    player.shuffleModeEnabled = state.shuffleEnabled
                     player.playWhenReady = state.isPlaying
                     togetherLastRemoteAppliedIndex = startIndex
                 } else {
@@ -5507,10 +5502,15 @@ class MusicService :
                     // current song, but the rows behind it came from its own old queue.
                     val index = state.currentIndex.coerceAtLeast(0)
                     val indexChanged = player.mediaItemCount > 0 && index != player.currentMediaItemIndex
-                    val stateChanged =
-                        player.repeatMode != state.repeatMode ||
-                            player.shuffleModeEnabled != state.shuffleEnabled ||
-                            player.playWhenReady != state.isPlaying
+                    // Only play/pause belongs here.
+                    //
+                    // This test also compared the player's repeat and shuffle modes against the
+                    // party's. Once the player was pinned to REPEAT_MODE_ONE that comparison was
+                    // true on every frame, so `stateChanged` was permanently true and the branch
+                    // below - the only place this phone's position is corrected - never ran
+                    // again. Play/pause kept working because it lives in this branch; the clock
+                    // simply stopped following the host, which is the 2:10-versus-2:36 report.
+                    val stateChanged = player.playWhenReady != state.isPlaying
 
                     if (indexChanged) {
                         // A seek within the queue this phone already holds needs no prepare:
@@ -5524,14 +5524,14 @@ class MusicService :
                         // to correct at once rather than waiting out the three-second window.
                         togetherLastDriftCorrectionAtElapsedMs = 0L
                     } else if (stateChanged) {
-                        // Same reason as above: the player loops the party's current track
-                        // rather than being allowed to advance on its own.
-                        if (player.repeatMode != Player.REPEAT_MODE_ONE) player.repeatMode = Player.REPEAT_MODE_ONE
-                        if (player.shuffleModeEnabled) player.shuffleModeEnabled = false
+                        if (player.repeatMode != state.repeatMode) player.repeatMode = state.repeatMode
+                        if (player.shuffleModeEnabled != state.shuffleEnabled) player.shuffleModeEnabled = state.shuffleEnabled
                         if (player.playWhenReady != state.isPlaying) {
                             player.playWhenReady = state.isPlaying
                         }
                     } else {
+                        if (player.repeatMode != state.repeatMode) player.repeatMode = state.repeatMode
+                        if (player.shuffleModeEnabled != state.shuffleEnabled) player.shuffleModeEnabled = state.shuffleEnabled
                         val drift = kotlin.math.abs(player.currentPosition - targetPos)
                         // Correct drift this much before seeking, and never more often than the
                         // cooldown below.
@@ -5556,9 +5556,16 @@ class MusicService :
                         // buffering player restarts the fetch, which is how a guest that was
                         // merely late turned into a guest that never started. Let it finish
                         // loading first; the next frame will place it.
+                        // Only a player that is actively fetching loses something by being
+                        // repositioned. A paused player holds its buffer and can be moved for
+                        // free, which is the case that matters here: a party sitting paused and
+                        // drifting apart.
                         val stillLoading =
-                            player.playbackState == Player.STATE_BUFFERING ||
-                                player.playbackState == Player.STATE_IDLE
+                            state.isPlaying &&
+                                (
+                                    player.playbackState == Player.STATE_BUFFERING ||
+                                        player.playbackState == Player.STATE_IDLE
+                                )
                         if (drift > threshold && mayCorrect && !needsRebuild && !stillLoading) {
                             togetherLastDriftCorrectionAtElapsedMs = nowElapsed
                             player.seekTo(targetPos)
