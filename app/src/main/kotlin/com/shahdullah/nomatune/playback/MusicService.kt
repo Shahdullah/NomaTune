@@ -4210,6 +4210,10 @@ class MusicService :
                                     val carriedState = joined?.roomState ?: hostingNow?.roomState
                                     if (carriedState != null) {
                                         togetherSelfParticipantId = selfId.ifBlank { togetherSelfParticipantId }
+                                        // This phone is now a host in an online party, whichever
+                                        // path promoted it. The flag decides which latency model
+                                        // is used, and leaving it false made this phone place the
+                                        // song by a different rule from everyone else.
                                         togetherIsOnlineSession = true
                                         // The relay has already made this phone the host, so
                                         // reopening as the host with the key it just handed
@@ -4530,6 +4534,10 @@ class MusicService :
                 togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
             val size = hosting?.roomState?.maxMembers
             if (size != null) onlineHost?.updateCapacity(size)
+            // The relay now knows; the guests do not. They learn permissions from a room-state
+            // frame, and waiting for the next tick meant an idle party published nothing at
+            // all. Send it now so a guest's toggle takes effect immediately.
+            publishTogetherRoomStateNow()
         }
     }
 
@@ -4630,6 +4638,29 @@ class MusicService :
             // started the party does. Without this the promoted phone had the host badge and
             // nothing else: no playback reaching the others, no queue.
             startTogetherBroadcast(onlineHost)
+
+            // The settings this phone inherited were the previous host's last published copy.
+            // The relay's welcome message carries the room's real settings, and TogetherOnlineHost
+            // replaces `settings` with them the moment the socket introduces itself. Wait for that
+            // to land, then adopt it and push it out, so a party that changes hands does not
+            // quietly inherit whatever the old host happened to be showing.
+            runCatching {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5_000L
+                while (android.os.SystemClock.elapsedRealtime() < deadline && !onlineHost.isLive) {
+                    kotlinx.coroutines.delay(100)
+                }
+                val authoritative = onlineHost.currentSettings()
+                val hosting =
+                    togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.HostingOnline
+                if (hosting != null && hosting.settings != authoritative) {
+                    togetherSessionState.value =
+                        hosting.copy(
+                            settings = authoritative,
+                            roomState = hosting.roomState?.copy(settings = authoritative) ?: hosting.roomState,
+                        )
+                    publishTogetherRoomStateNow()
+                }
+            }
         }
     }
 
@@ -4658,7 +4689,11 @@ class MusicService :
                             lastPublished.repeatMode != state.repeatMode ||
                             lastPublished.shuffleEnabled != state.shuffleEnabled ||
                             lastPublished.participants.map { it.id } != participants.map { it.id } ||
-                            lastPublished.lastActorId != state.lastActorId
+                            lastPublished.lastActorId != state.lastActorId ||
+                            // A settings change is a change. Without this an idle party - nothing
+                            // playing, nobody joining - never published the new permissions, so a
+                            // guest kept the settings the room was created with.
+                            lastPublished.settings != state.settings
                     if (changed) {
                         lastPublished = state
                         lastPublishedAt = now
@@ -5271,9 +5306,16 @@ class MusicService :
         }
     }
 
-    private suspend fun applyRemoteRoomState(state: com.shahdullah.nomatune.together.TogetherRoomState) {
+    private suspend fun applyRemoteRoomState(
+        state: com.shahdullah.nomatune.together.TogetherRoomState,
+        // Permissions are not a thing to skip: they are applied even when the queue and position
+        // part of this frame is rejected as stale, and `force` lets a caller that knows it has
+        // diverged (a guest that advanced itself) apply the whole frame regardless.
+        force: Boolean = false,
+    ) {
         val pid = togetherSelfParticipantId ?: return
         val now = android.os.SystemClock.elapsedRealtime()
+        applyRemoteRoomSettings(state.settings)
 
         // The state carries the room's roster; keep the names so actions can be credited.
         rememberTogetherParticipants(state.participants)
@@ -5306,7 +5348,7 @@ class MusicService :
                     showTogetherNotice(getString(R.string.together_song_change_failed), key = "GUEST_SEEK_TIMEOUT")
                 }
                 togetherPendingGuestControl = null
-            } else if (mismatch) {
+            } else if (mismatch && !force) {
                 return
             }
         }
@@ -5325,7 +5367,7 @@ class MusicService :
             // again instead of waiting for a stamp it will never see.
             togetherLastAppliedQueueHash = null
             togetherLastAppliedRoomStateSentAtElapsedMs = 0L
-        } else if (sentAt > 0L && lastSentAt > 0L && sentAt <= lastSentAt) {
+        } else if (!force && sentAt > 0L && lastSentAt > 0L && sentAt <= lastSentAt) {
             return
         }
         togetherLastAppliedRoomStateHostId = state.hostId
@@ -5405,8 +5447,24 @@ class MusicService :
                             position = targetPos,
                         )
                     queueTitle = null
+                    // Rebuilding may land on the song this phone is already playing. Taking the
+                    // player down and preparing it again in that case throws away a buffer that
+                    // was already full and shows a spinner for as long as the source takes to
+                    // come back - which is the "loads ten seconds and never moves" report. The
+                    // queue is still replaced, but the playing item is left alone.
+                    val alreadyOnStart =
+                        player.mediaItemCount > 0 &&
+                            player.currentMediaItemIndex == startIndex &&
+                            (player.currentMediaItem?.metadata?.id ?: player.currentMediaItem?.mediaId) ==
+                            (desiredItems[startIndex].metadata?.id ?: desiredItems[startIndex].mediaId)
                     player.setMediaItems(desiredItems, startIndex, targetPos)
+                    // setMediaItems puts the player back to idle, so a prepare is unavoidable here.
+                    // What this avoids is the pointless churn: a rebuild that lands on the same
+                    // song no longer restarts the search for the source from zero.
                     player.prepare()
+                    if (alreadyOnStart) {
+                        player.seekTo(startIndex, targetPos)
+                    }
                     player.repeatMode = state.repeatMode
                     player.shuffleModeEnabled = state.shuffleEnabled
                     player.playWhenReady = state.isPlaying
@@ -5498,6 +5556,24 @@ class MusicService :
      * the system, a network change, a heartbeat that timed out. These reconnect quietly;
      * only real failures end the session.
      */
+    /**
+     * Applies the room's permissions to whatever guest state this phone is holding.
+     *
+     * The toggle the host flips is the whole feature, and it used to reach a guest only if the
+     * frame carrying it also survived the queue/position staleness check. A guest on the wrong
+     * song therefore also held the wrong permissions, which is why the switch looked like it did
+     * nothing. Permissions are applied on every frame, before anything else is judged.
+     */
+    private fun applyRemoteRoomSettings(settings: com.shahdullah.nomatune.together.TogetherRoomSettings) {
+        val joined =
+            togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
+                ?: return
+        if (joined.role !is com.shahdullah.nomatune.together.TogetherRole.Guest) return
+        if (joined.roomState.settings == settings) return
+        togetherSessionState.value =
+            joined.copy(roomState = joined.roomState.copy(settings = settings))
+    }
+
     private fun isRecoverableTogetherDrop(t: Throwable?): Boolean {
         if (t == null) return false
         val text =
@@ -6378,34 +6454,48 @@ class MusicService :
     }
 
     val joined = togetherSessionState.value as? com.shahdullah.nomatune.together.TogetherSessionState.Joined
-    if (joined?.role is com.shahdullah.nomatune.together.TogetherRole.Guest &&
-        reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
-    ) {
-        if (!joined.roomState.settings.allowGuestsToControlPlayback) {
-            scope.launch(SilentHandler) { applyRemoteRoomState(joined.roomState) }
-            return
-        }
+    if (joined?.role is com.shahdullah.nomatune.together.TogetherRole.Guest) {
         val now = android.os.SystemClock.elapsedRealtime()
         val index = player.currentMediaItemIndex.coerceAtLeast(0)
+        // Every transition reason is checked, not just SEEK.
+        //
+        // This used to run only for MEDIA_ITEM_TRANSITION_REASON_SEEK. A guest whose own player
+        // reached the end of a track advanced itself with REASON_AUTO, unchecked and un-forwarded,
+        // so it started playing a song the host was not playing. The host's next state then
+        // disagreed with it, the guest rebuilt and re-prepared its queue, and the spinner never
+        // cleared while the host's song kept going. A guest never drives the party forward: it
+        // either asks the host, or it follows.
         val isEcho =
             isTogetherApplyingRemote() ||
                 togetherAwaitingActorEcho.get() ||
                 (now < togetherSuppressEchoUntilElapsedMs && togetherLastRemoteAppliedIndex == index)
         if (!isEcho) {
-            val trackId = (mediaItem?.metadata ?: player.currentMetadata)?.id?.trim().orEmpty()
-            requestTogetherControl(
-                if (trackId.isBlank()) {
-                    com.shahdullah.nomatune.together.ControlAction.SeekToIndex(
-                        index = index,
-                        positionMs = player.currentPosition.coerceAtLeast(0L),
-                    )
-                } else {
-                    com.shahdullah.nomatune.together.ControlAction.SeekToTrack(
-                        trackId = trackId,
-                        positionMs = player.currentPosition.coerceAtLeast(0L),
-                    )
-                },
-            )
+            if (!joined.roomState.settings.allowGuestsToControlPlayback) {
+                // Forced, because the room state we hold may be the one this phone just diverged
+                // from and the staleness check would throw it away, leaving it on the wrong song.
+                scope.launch(SilentHandler) { applyRemoteRoomState(joined.roomState, force = true) }
+                return
+            }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                val trackId = (mediaItem?.metadata ?: player.currentMetadata)?.id?.trim().orEmpty()
+                requestTogetherControl(
+                    if (trackId.isBlank()) {
+                        com.shahdullah.nomatune.together.ControlAction.SeekToIndex(
+                            index = index,
+                            positionMs = player.currentPosition.coerceAtLeast(0L),
+                        )
+                    } else {
+                        com.shahdullah.nomatune.together.ControlAction.SeekToTrack(
+                            trackId = trackId,
+                            positionMs = player.currentPosition.coerceAtLeast(0L),
+                        )
+                    },
+                )
+            } else {
+                // AUTO / REPEAT / PLAYLIST_CHANGED: this phone moved the queue itself. Undo it
+                // and go back to where the party is.
+                scope.launch(SilentHandler) { applyRemoteRoomState(joined.roomState, force = true) }
+            }
         }
     }
 
