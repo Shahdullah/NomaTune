@@ -3984,6 +3984,17 @@ class MusicService :
                                     showTogetherNotice(event.message, key = "HOST_OFFLINE")
                                 }
 
+                                // A refusal of one action is not the end of the party.
+                                //
+                                // The relay answers a throttled or impossible request with server_error, and every code
+                                // that was not listed above used to land here: the socket was closed and the session
+                                // torn down, which is why a fast skip burst - or the host's own state heartbeat arriving
+                                // early - killed a session that was perfectly fine. Show the relay's sentence, keep the
+                                // party, and let the next frame or the next tap carry on.
+                                "rate_limited", "throttled", "pending_approval",
+                                "host_only", "unknown_participant",
+                                -> showTogetherNotice(event.message, key = event.code.orEmpty())
+
                                 else -> {
                                     scope.launch(SilentHandler) {
                                         togetherSessionState.value =
@@ -3994,7 +4005,6 @@ class MusicService :
                                     }
                                     ioScope.launch(SilentHandler) { stopTogetherInternal() }
                                 }
-                            }
                         }
 
                         is com.shahdullah.nomatune.together.TogetherClientEvent.HeartbeatPong -> {
@@ -4371,6 +4381,17 @@ class MusicService :
                                         ioScope.launch(SilentHandler) { stopTogetherInternal() }
                                     }
 
+                                    // A refusal of one action is not the end of the party.
+                                    //
+                                    // The relay answers a throttled or impossible request with server_error, and every code
+                                    // that was not listed above used to land here: the socket was closed and the session
+                                    // torn down, which is why a fast skip burst - or the host's own state heartbeat arriving
+                                    // early - killed a session that was perfectly fine. Show the relay's sentence, keep the
+                                    // party, and let the next frame or the next tap carry on.
+                                    "rate_limited", "throttled", "pending_approval",
+                                    "host_only", "unknown_participant",
+                                    -> showTogetherNotice(event.message, key = event.code.orEmpty())
+
                                     else -> {
                                         scope.launch(SilentHandler) {
                                             togetherSessionState.value =
@@ -4381,7 +4402,6 @@ class MusicService :
                                         }
                                         ioScope.launch(SilentHandler) { stopTogetherInternal() }
                                     }
-                                }
                             }
 
                             is com.shahdullah.nomatune.together.TogetherClientEvent.HeartbeatPong -> {
@@ -5542,17 +5562,10 @@ class MusicService :
                             player.seekTo(targetPos)
                         }
                     }
-                    // The party is playing; this phone must be playing. A guest left paused or
-                    // idle - the exact state the screenshot showed, spinner in the play button
-                    // while the host counted up - never recovers on its own, because nothing
-                    // else ever sets playWhenReady again.
-                    if (state.isPlaying && !player.playWhenReady) {
-                        player.playWhenReady = true
-                    }
-                    if (state.isPlaying && player.playbackState == Player.STATE_IDLE) {
-                        player.prepare()
-                        player.playWhenReady = true
-                    }
+                    // Restarting a player that fell idle is left to the branch that already
+                    // handles it. Forcing playWhenReady from here fought the party's own pause:
+                    // the phone would be told to play a frame after being told to pause, and the
+                    // player ended up spinning with nothing to play.
                     togetherLastRemoteAppliedIndex = index
 
                     // A queue that arrived only partly the first time - the host had not finished
@@ -5788,12 +5801,24 @@ class MusicService :
      */
     private fun reconnectTogetherSoon() {
         val rejoin = togetherRejoin ?: return
-        if (togetherReconnectAttempts >= 5) {
+        // Five tries at 600 ms apart is nine seconds, and a phone that switched network - or
+        // whose relay was redeployed - was still reconnecting well after that. Giving up looked
+        // exactly like the party server having vanished. Keep trying for as long as the party
+        // still exists, backing off so a genuinely dead relay is not hammered.
+        if (togetherReconnectAttempts >= 12) {
             togetherRejoin = null
             return
         }
         togetherReconnectAttempts++
-        val delayMs = 600L * togetherReconnectAttempts
+        val delayMs =
+            when (togetherReconnectAttempts) {
+                1 -> 500L
+                2 -> 1_000L
+                3 -> 2_000L
+                4 -> 4_000L
+                5 -> 8_000L
+                else -> 15_000L
+            }
         scope.launch(SilentHandler) {
             kotlinx.coroutines.delay(delayMs)
             val state = togetherSessionState.value
