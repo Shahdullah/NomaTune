@@ -4005,6 +4005,7 @@ class MusicService :
                                     }
                                     ioScope.launch(SilentHandler) { stopTogetherInternal() }
                                 }
+                            }
                         }
 
                         is com.shahdullah.nomatune.together.TogetherClientEvent.HeartbeatPong -> {
@@ -4402,6 +4403,7 @@ class MusicService :
                                         }
                                         ioScope.launch(SilentHandler) { stopTogetherInternal() }
                                     }
+                                }
                             }
 
                             is com.shahdullah.nomatune.together.TogetherClientEvent.HeartbeatPong -> {
