@@ -89,7 +89,16 @@ object BotGuardTokenGenerator {
     private const val JS_BRIDGE = "BotGuardBridge"
 
     /** Timeout for first call (cold start: WebView boot + BotGuard bootstrap). */
-    private const val COLD_START_TIMEOUT_MS = 45_000L
+    /**
+     * How long a playback token may take before playback gives up on it.
+     *
+     * These used to be 45 s, and the required-token path doubled that to 90 s. Behind the
+     * shared mutex, a token engine that stalled therefore held every track on the phone for
+     * up to a minute and a half with the spinner turning and nothing printed - the "stuck on
+     * the loader, no error at all" report. A token is an optimisation: without one most
+     * clients still answer, so waiting this long for it is strictly worse than going ahead.
+     */
+    private const val COLD_START_TIMEOUT_MS = 8_000L
 
     /** Timeout for subsequent calls (warm: just mint a token). */
     private const val WARM_TIMEOUT_MS = 5_000L
@@ -208,7 +217,7 @@ object BotGuardTokenGenerator {
         val ctx = appContext ?: throw PoTokenException("Token generator is not initialized")
         if (permanentlyBroken) throw BrokenWebViewException("Token generation requires a usable system WebView")
         require(videoId.isNotBlank() && sessionId.isNotBlank())
-        return withTimeoutOrNull(COLD_START_TIMEOUT_MS * 2L) {
+        return withTimeoutOrNull(COLD_START_TIMEOUT_MS) {
             mutex.withLock {
                 mintTokenOrThrowLocked(ctx, videoId, sessionId)
             }
