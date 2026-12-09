@@ -90,10 +90,6 @@ class NextStreamPreloader
         private suspend fun preload(target: Target) {
             if (resolveAudioStream.peek(target.request) != null) return
 
-                resolveAudioStream.preload(target.request)
-                return
-            }
-
             val cacheKey = target.request.mediaId
             if (playerCache.isFullyCached(cacheKey) || downloadCache.isFullyCached(cacheKey)) return
 
