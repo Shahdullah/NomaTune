@@ -10,12 +10,13 @@ on:
       - 'CONTRIBUTING.md'
       - 'assets/**'
       - 'fastlane/**'
+      - 'artifacts/**'
   pull_request:
     branches: [ 'main' ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -74,10 +75,22 @@ jobs:
           TOGETHER_BEARER_TOKEN: ${{ secrets.TOGETHER_BEARER_TOKEN }}
           CANVAS_BEARER_TOKEN: ${{ secrets.CANVAS_BEARER_TOKEN }}
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: NomaTune-debug
-          path: app/build/outputs/apk/gmsMobileUniversal/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+      # Delivered as a GitHub Release asset instead of an Actions artifact:
+      # the account's Actions artifact storage quota is full, and release
+      # assets are stored separately.
+      - name: Publish APK to nightly release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/gmsMobileUniversal/debug/*.apk)"
+          echo "Publishing $APK ($(du -h "$APK" | cut -f1))"
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly "$APK" --clobber
+          else
+            gh release create nightly "$APK" \
+              --title "NomaTune nightly debug" \
+              --notes "Auto-built debug APK with the in-app launcher icon changer."
+          fi
+          echo "Done: $(gh release view nightly --json url -q .url)"
