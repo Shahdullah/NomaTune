@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="ice" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EAF7FF"/>
+      <stop offset="1" stop-color="#A5D8F6"/>
+    </linearGradient>
+    <g id="flake">
+      <g stroke="#FFFFFF" stroke-width="6" stroke-linecap="round">
+        <line x1="0" y1="-30" x2="0" y2="30"/>
+        <line x1="-26" y1="-15" x2="26" y2="15"/>
+        <line x1="-26" y1="15" x2="26" y2="-15"/>
+        <line x1="0" y1="-30" x2="-9" y2="-21"/>
+        <line x1="0" y1="-30" x2="9" y2="-21"/>
+        <line x1="0" y1="30" x2="-9" y2="21"/>
+        <line x1="0" y1="30" x2="9" y2="21"/>
+        <line x1="-26" y1="-15" x2="-26" y2="-3"/>
+        <line x1="-26" y1="-15" x2="-15" y2="-21"/>
+        <line x1="26" y1="15" x2="26" y2="3"/>
+        <line x1="26" y1="15" x2="15" y2="21"/>
+        <line x1="-26" y1="15" x2="-15" y2="21"/>
+        <line x1="-26" y1="15" x2="-26" y2="3"/>
+        <line x1="26" y1="-15" x2="15" y2="-21"/>
+        <line x1="26" y1="-15" x2="26" y2="-3"/>
+      </g>
+    </g>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#ice)"/>
+  <circle cx="512" cy="512" r="330" fill="#FFFFFF" opacity="0.5"/>
+
+  <g fill="#6FA8DC">
+    <polygon points="0,1024 0,760 210,560 420,780 560,640 760,860 880,740 1024,880 1024,1024"/>
+  </g>
+  <g fill="#4A86C8">
+    <polygon points="0,1024 0,900 180,780 360,920 540,820 740,960 1024,860 1024,1024"/>
+  </g>
+  <g fill="#FFFFFF">
+    <polygon points="170,600 210,560 252,604 232,596 216,606 200,596"/>
+    <polygon points="520,678 560,640 602,684 582,676 566,686 550,676"/>
+    <polygon points="844,776 880,740 920,782 902,774 886,784 870,774"/>
+  </g>
+
+  <g fill="#FFFFFF" opacity="0.95">
+    <g transform="translate(140 170) scale(1.6)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(880 150) scale(1.15)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(920 520) scale(0.9)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(100 460) scale(1.0)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(300 300) scale(0.65)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(720 330) scale(0.75)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(560 110) scale(0.6)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(210 880) scale(0.8)"><use href="#flake" xlink:href="#flake"/></g>
+    <g transform="translate(830 900) scale(0.7)"><use href="#flake" xlink:href="#flake"/></g>
+  </g>
+
+  <g transform="translate(-573.75 -584.5) scale(4.3)">
+    <path d="M237 192L262 197L254 220L293.5 220L298.5 219L314 227L314 230.5L309 243.5Q299.1 265.6 286 284.5L301 295L301 298.5L286.5 318Q262.2 296 230 283L232 277.5L243.5 263L264.5 272Q274.9 258.3 281 242L244.5 242L243 243.5Q231.5 268.5 212.5 286Q203.1 278.1 191 274Q189.9 271.3 192.5 272Q224.2 240.9 237 192Z"
+          fill="#7FB8E6" stroke="#7FB8E6" stroke-width="9" stroke-linejoin="round"
+          transform="translate(3.5 4.5)"/>
+    <path d="M237 192L262 197L254 220L293.5 220L298.5 219L314 227L314 230.5L309 243.5Q299.1 265.6 286 284.5L301 295L301 298.5L286.5 318Q262.2 296 230 283L232 277.5L243.5 263L264.5 272Q274.9 258.3 281 242L244.5 242L243 243.5Q231.5 268.5 212.5 286Q203.1 278.1 191 274Q189.9 271.3 192.5 272Q224.2 240.9 237 192Z"
+          fill="#FFFFFF" stroke="#2E6FA8" stroke-width="5" stroke-linejoin="round"/>
+  </g>
+</svg>

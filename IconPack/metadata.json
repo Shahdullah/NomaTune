@@ -1,0 +1,62 @@
+[
+  {
+    "Id": "vice",
+    "Name": "Vice",
+    "Author": "Shahdullah",
+    "Source": "vice.svg",
+    "Link": "https://github.com/Shahdullah/NomaTune",
+    "GitHubAuthorUrl": "https://github.com/Shahdullah",
+    "BackgroundMode": "integrated",
+    "BackgroundColor": "#3B1F5E"
+  },
+  {
+    "Id": "neon",
+    "Name": "Neon",
+    "Author": "Shahdullah",
+    "Source": "neon.svg",
+    "Link": "https://github.com/Shahdullah/NomaTune",
+    "GitHubAuthorUrl": "https://github.com/Shahdullah",
+    "BackgroundMode": "integrated",
+    "BackgroundColor": "#0A0A1A"
+  },
+  {
+    "Id": "sakura",
+    "Name": "Sakura",
+    "Author": "Shahdullah",
+    "Source": "sakura.svg",
+    "Link": "https://github.com/Shahdullah/NomaTune",
+    "GitHubAuthorUrl": "https://github.com/Shahdullah",
+    "BackgroundMode": "integrated",
+    "BackgroundColor": "#FFB7D5"
+  },
+  {
+    "Id": "frost",
+    "Name": "Frost",
+    "Author": "Shahdullah",
+    "Source": "frost.svg",
+    "Link": "https://github.com/Shahdullah/NomaTune",
+    "GitHubAuthorUrl": "https://github.com/Shahdullah",
+    "BackgroundMode": "integrated",
+    "BackgroundColor": "#A5D8F6"
+  },
+  {
+    "Id": "pixel",
+    "Name": "Pixel",
+    "Author": "Shahdullah",
+    "Source": "pixel.svg",
+    "Link": "https://github.com/Shahdullah/NomaTune",
+    "GitHubAuthorUrl": "https://github.com/Shahdullah",
+    "BackgroundMode": "integrated",
+    "BackgroundColor": "#7EC8E3"
+  },
+  {
+    "Id": "midnight",
+    "Name": "Midnight",
+    "Author": "Shahdullah",
+    "Source": "midnight.svg",
+    "Link": "https://github.com/Shahdullah/NomaTune",
+    "GitHubAuthorUrl": "https://github.com/Shahdullah",
+    "BackgroundMode": "integrated",
+    "BackgroundColor": "#0B0E14"
+  }
+]

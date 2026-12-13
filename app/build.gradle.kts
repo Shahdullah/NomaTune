@@ -373,6 +373,51 @@ dependencies {
     implementation("org.json:json:20240303")
 }
 
+// Launcher icon pack: rasterizes IconPack/svg/*.svg into adaptive-icon resources,
+// assets/icon_pack/catalog.json and the activity-alias manifest entries that let
+// Settings ▸ Appearance ▸ App icon swap the launcher icon at runtime.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        // Launcher aliases make no sense on TV builds.
+        if (variant.productFlavors.any { (_, flavor) -> flavor == "tv" }) return@onVariants
+        val capitalizedVariantName =
+            variant.name.replaceFirstChar { character ->
+                if (character.isLowerCase()) character.titlecase() else character.toString()
+            }
+        val generateIconPack =
+            tasks.register<GenerateIconPackTask>("generate${capitalizedVariantName}IconPack") {
+                metadataFile.set(rootProject.layout.projectDirectory.file("IconPack/metadata.json"))
+                svgDirectory.set(rootProject.layout.projectDirectory.dir("IconPack/svg"))
+                applicationId.set(variant.applicationId)
+                targetActivityClassName.set("com.shahdullah.nomatune.MainActivity")
+                resourceOutputDirectory.set(
+                    layout.buildDirectory.dir("generated/iconPack/${variant.name}/res"),
+                )
+                assetOutputDirectory.set(
+                    layout.buildDirectory.dir("generated/iconPack/${variant.name}/assets"),
+                )
+                manifestOutputFile.set(
+                    layout.buildDirectory.file(
+                        "generated/iconPack/${variant.name}/AndroidManifest.xml",
+                    ),
+                )
+            }
+
+        variant.sources.res?.addGeneratedSourceDirectory(
+            generateIconPack,
+            GenerateIconPackTask::resourceOutputDirectory,
+        )
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            generateIconPack,
+            GenerateIconPackTask::assetOutputDirectory,
+        )
+        variant.sources.manifests.addGeneratedManifestFile(
+            generateIconPack,
+            GenerateIconPackTask::manifestOutputFile,
+        )
+    }
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_21)

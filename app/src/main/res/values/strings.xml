@@ -1217,4 +1217,29 @@
     <string name="queue_action_failed">Couldn’t update the queue. Try again.</string>
     <string name="queue_undo_unavailable">Queue changed. Unable to undo.</string>
     <string name="menu_discord" translatable="false">Discord</string>
+
+    <!-- App icon changer (ported from ArchiveTune) -->
+    <string name="app_icon_description">Choose the launcher icon</string>
+    <string name="app_icon_default">Default</string>
+    <string name="app_icon_subtitle">Personalize your launcher</string>
+    <string name="app_icon_current">Current icon</string>
+    <string name="app_icon_available">Available icons</string>
+    <string name="app_icon_builtin">Built in</string>
+    <string name="app_icon_community">Community icon</string>
+    <string name="app_icon_builtin_description">Original NomaTune icon</string>
+    <string name="app_icon_identifier">ID %1$s</string>
+    <string name="app_icon_community_notice">Community icons are created by users and may change over time.</string>
+    <plurals name="app_icon_count">
+        <item quantity="one">%d icon</item>
+        <item quantity="other">%d icons</item>
+    </plurals>
+    <string name="app_icon_empty">No app icons are available</string>
+    <string name="app_icon_load_failed">Couldn\'t load app icons</string>
+    <string name="app_icon_change_failed">Couldn\'t change the app icon</string>
+    <string name="app_icon_applying">Applying %1$s…</string>
+    <string name="app_icon_by_author">by %1$s</string>
+    <string name="app_icon_github_profile">GitHub profile</string>
+    <string name="app_icon_details">Icon details</string>
+    <string name="app_icon_use">Use this icon</string>
+    <string name="source">Source</string>
 </resources>

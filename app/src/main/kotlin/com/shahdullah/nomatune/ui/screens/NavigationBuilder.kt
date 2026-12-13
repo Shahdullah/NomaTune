@@ -90,6 +90,7 @@ import com.shahdullah.nomatune.ui.screens.settings.ContentSettings
 import com.shahdullah.nomatune.ui.screens.settings.DarkMode
 import com.shahdullah.nomatune.ui.screens.settings.DiscordSettings
 import com.shahdullah.nomatune.ui.screens.settings.DebugSettings
+import com.shahdullah.nomatune.ui.screens.settings.IconScreen
 import com.shahdullah.nomatune.ui.screens.settings.IntegrationScreen
 import com.shahdullah.nomatune.ui.screens.settings.LastFMSettings
 import com.shahdullah.nomatune.ui.screens.settings.LyricsAnimationSettings
@@ -417,6 +418,9 @@ fun NavGraphBuilder.navigationBuilder(
     }
     composable("settings/appearance") {
         AppearanceSettings(navController, scrollBehavior)
+    }
+    composable("settings/appearance/icon") {
+        IconScreen(navController)
     }
     composable("settings/appearance/aod_customized") {
         AodCustomizedScreen(navController, scrollBehavior)

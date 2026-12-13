@@ -68,7 +68,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.MUSIC_PLAYER" />
 
-                <category android:name="android.intent.category.LAUNCHER" />
+                <!-- LAUNCHER lives on the icon activity-aliases (see IconPack) so the
+                     app icon can be swapped at runtime without creating a second entry. -->
                 <category android:name="android.intent.category.APP_MUSIC" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -310,6 +311,13 @@
     <meta-data
         android:name="android.appwidget.provider"
         android:resource="@xml/widget_playback_command_info" />
+</receiver>
+<receiver
+    android:name=".appicon.LauncherEntryReceiver"
+    android:exported="false">
+    <intent-filter>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+    </intent-filter>
 </receiver>
 
 

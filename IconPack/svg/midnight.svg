@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE98A"/>
+      <stop offset="0.5" stop-color="#FFD700"/>
+      <stop offset="1" stop-color="#C9971A"/>
+    </linearGradient>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141A24"/>
+      <stop offset="1" stop-color="#0B0E14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#night)"/>
+
+  <g fill="#1B2430">
+    <polygon points="0,0 300,0 0,420"/>
+    <polygon points="1024,0 1024,340 700,0"/>
+    <polygon points="0,1024 0,660 260,1024"/>
+    <polygon points="1024,1024 760,1024 1024,700"/>
+  </g>
+  <g fill="#232E3D" opacity="0.8">
+    <polygon points="420,0 560,0 340,300 260,240"/>
+    <polygon points="700,1024 540,1024 700,760 790,820"/>
+  </g>
+
+  <g fill="#FFFFFF">
+    <circle cx="150" cy="150" r="2.5"/><circle cx="300" cy="90" r="2"/>
+    <circle cx="470" cy="170" r="1.8"/><circle cx="640" cy="100" r="2.5"/>
+    <circle cx="820" cy="180" r="2"/><circle cx="920" cy="90" r="1.8"/>
+    <circle cx="110" cy="330" r="2"/><circle cx="900" cy="360" r="2.2"/>
+    <circle cx="220" cy="470" r="1.6"/><circle cx="840" cy="520" r="1.6"/>
+  </g>
+
+  <circle cx="512" cy="512" r="352" fill="none" stroke="#FFD700" stroke-width="6" opacity="0.55"/>
+  <circle cx="512" cy="512" r="330" fill="none" stroke="#FFD700" stroke-width="2" opacity="0.35"/>
+
+  <g transform="translate(-573.75 -584.5) scale(4.3)">
+    <path d="M237 192L262 197L254 220L293.5 220L298.5 219L314 227L314 230.5L309 243.5Q299.1 265.6 286 284.5L301 295L301 298.5L286.5 318Q262.2 296 230 283L232 277.5L243.5 263L264.5 272Q274.9 258.3 281 242L244.5 242L243 243.5Q231.5 268.5 212.5 286Q203.1 278.1 191 274Q189.9 271.3 192.5 272Q224.2 240.9 237 192Z"
+          fill="#000000" stroke="#000000" stroke-width="9" stroke-linejoin="round" opacity="0.45"
+          transform="translate(4 5)"/>
+    <path d="M237 192L262 197L254 220L293.5 220L298.5 219L314 227L314 230.5L309 243.5Q299.1 265.6 286 284.5L301 295L301 298.5L286.5 318Q262.2 296 230 283L232 277.5L243.5 263L264.5 272Q274.9 258.3 281 242L244.5 242L243 243.5Q231.5 268.5 212.5 286Q203.1 278.1 191 274Q189.9 271.3 192.5 272Q224.2 240.9 237 192Z"
+          fill="url(#gold)" stroke="#8A6A12" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>
