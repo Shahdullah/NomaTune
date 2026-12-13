@@ -995,7 +995,7 @@ private fun SortToggleGroup(
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
                 colors =
-                    ToggleButtonDefaults.colors(
+                    ToggleButtonDefaults.toggleButtonColors(
                         containerColor = colors.surfaceContainerHigh,
                         contentColor = colors.onSurfaceVariant,
                         checkedContainerColor = colors.secondary,
