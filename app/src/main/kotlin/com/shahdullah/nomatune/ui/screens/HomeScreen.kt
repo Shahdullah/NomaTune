@@ -92,7 +92,6 @@ fun HomeScreen(
 
     val accountName by viewModel.accountName.collectAsStateWithLifecycle()
     val accountImageUrl by viewModel.accountImageUrl.collectAsStateWithLifecycle()
-    val accountPlaylists by viewModel.accountPlaylists.collectAsStateWithLifecycle()
     val innerTubeCookie by rememberPreference(InnerTubeCookieKey, "")
     val (disableBlur) = rememberPreference(DisableBlurKey, false)
     val (showHomeCategoryChips) = rememberPreference(ShowHomeCategoryChipsKey, true)
@@ -277,30 +276,6 @@ fun HomeScreen(
                     state = lazylistState,
                     contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
                 ) {
-                    item(
-                        key = "home_brand_header",
-                        contentType = "brand_header",
-                    ) {
-                        HomeBrandHeader(modifier = Modifier.animateItem())
-                    }
-
-                    item(
-                        key = "home_user_card",
-                        contentType = "user_card",
-                    ) {
-                        NomaTuneUserCard(
-                            displayName =
-                                accountName.ifBlank {
-                                    stringResource(R.string.user_card_tagline)
-                                },
-                            playlistCount = accountPlaylists?.size ?: 0,
-                            favoriteCount = forgottenFavorites?.size ?: 0,
-                            recentCount = keepListening?.size ?: 0,
-                            quickCount = quickPicks?.size ?: 0,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-
                     if (showHomeCategoryChips) {
                         // ArchiveTune renders these as ToggleButton pills in a horizontal scroller
                         // (HomeCategoryChips), not the older ChipsRow. That is the difference in

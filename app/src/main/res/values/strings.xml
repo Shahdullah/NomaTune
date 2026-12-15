@@ -1246,7 +1246,7 @@
     <string name="user_card_level">LEVEL %1$d</string>
     <string name="user_card_xp">%1$d / 60 XP</string>
     <string name="user_card_playlists">Playlists</string>
-    <string name="user_card_favorites">Favorites</string>
-    <string name="user_card_recent">Recent</string>
-    <string name="user_card_quick">Quick</string>
+    <string name="user_card_albums">Albums</string>
+    <string name="user_card_artists">Artists</string>
+    <string name="user_card_total">Total</string>
 </resources>
