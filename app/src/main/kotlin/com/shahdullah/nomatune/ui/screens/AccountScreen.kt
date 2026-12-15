@@ -77,8 +77,7 @@ fun AccountScreen(
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            NomaTuneUserCard(
-                displayName = stringResource(R.string.user_card_tagline),
+            NomaTuneProfileSection(
                 playlistCount = playlists?.size ?: 0,
                 albumCount = albums?.size ?: 0,
                 artistCount = artists?.size ?: 0,

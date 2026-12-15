@@ -12,6 +12,12 @@
 
 package com.shahdullah.nomatune.ui.screens
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -23,24 +29,25 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,58 +56,289 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shahdullah.nomatune.R
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
-private val CardGradientStart = Color(0xFF5B2FD6)
-private val CardGradientMid = Color(0xFF9B36C4)
-private val CardGradientEnd = Color(0xFFD6417E)
-private val XpFillColor = Color(0xFFFFE082)
-private val LevelBadgeGold = Color(0xFFFFD54F)
+/* ── Orion-style palette ─────────────────────────────────────────────── */
+private val InkDark = Color(0xFF211E33)
+private val InkMuted = Color(0xFF5C5872)
+private val TealAccent = Color(0xFF1F9C8E)
+private val PillDark = Color(0xFF232038)
+private val CardBase = Color(0xFFFBF9FF)
+
+private val TilePink = Color(0xFFF9DCE7)
+private val TilePinkInk = Color(0xFFB02A57)
+private val TileGreen = Color(0xFFD9F3E4)
+private val TileGreenInk = Color(0xFF1E8E5A)
+private val TileYellow = Color(0xFFFBF1CB)
+private val TileYellowInk = Color(0xFFA67C00)
+private val TilePurple = Color(0xFFE9DFFB)
+private val TilePurpleInk = Color(0xFF6B4BC9)
+
+private val FoilColors =
+    listOf(
+        Color(0xFFFFD9EE),
+        Color(0xFFE6DAFF),
+        Color(0xFFD7F6EA),
+        Color(0xFFFFF4CD),
+        Color(0xFFD9EDFF),
+    )
 
 private const val MaxYawDegrees = 16f
 private const val MaxPitchDegrees = 13f
+private const val TotalBadges = 6
+
+/** N-lobed scalloped "flower" shape used for badges, like Orion's. */
+private class ScallopShape(
+    private val lobes: Int = 12,
+    private val depth: Float = 0.055f,
+) : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val path = Path()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val base = min(size.width, size.height) / 2f
+        val steps = 360
+        for (i in 0..steps) {
+            val angle = (Math.PI * 2 * i) / steps
+            val radius = base * (1f + depth * (cos(lobes * angle).toFloat()))
+            val x = (cx + radius * cos(angle)).toFloat()
+            val y = (cy + radius * sin(angle)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
+/** Gentle device-tilt (accelerometer) so the card follows the phone like Orion's. */
+@Composable
+private fun rememberDeviceTilt(): Pair<Float, Float> {
+    val context = LocalContext.current
+    var yaw by remember { mutableFloatStateOf(0f) }
+    var pitch by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(Unit) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val listener =
+            object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val roll = event.values[0] / 9.81f   // tilt left/right
+                    val incl = event.values[1] / 9.81f   // tilt forward/back
+                    yaw = yaw * 0.85f + (roll * 9f).coerceIn(-8f, 8f) * 0.15f
+                    pitch = pitch * 0.85f + (-incl * 7f).coerceIn(-7f, 7f) * 0.15f
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+        if (sensor != null) {
+            manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        }
+        onDispose { manager.unregisterListener(listener) }
+    }
+    return yaw to pitch
+}
 
 /**
- * Orion-style full-3D user card: gradient panel that continuously sways in 3D
- * (idle yaw/pitch) and tilts under the finger while dragged, with parallax
- * depth on the avatar row, badge trio, stats and a moving gloss highlight.
- * Stats come from the real account library so the numbers grow with use.
+ * Full Orion-style profile showcase: the holographic pilot card (tilts with
+ * phone + finger, tap to flip to the badge side), hint caption, pastel 2×2
+ * stat tiles and the wavy badge-collection panel.
  */
 @Composable
-fun NomaTuneUserCard(
-    displayName: String,
+fun NomaTuneProfileSection(
     playlistCount: Int,
     albumCount: Int,
     artistCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    val totalCount = playlistCount + albumCount + artistCount
     val totalScore = playlistCount * 12 + albumCount * 8 + artistCount * 6
     val level = 1 + totalScore / 60
-    val xpInLevel = totalScore % 60
-    val xpProgress by
-        animateFloatAsState(
-            targetValue = xpInLevel / 60f,
-            animationSpec = tween(durationMillis = 900),
-            label = "xpProgress",
+    val tier =
+        when {
+            level >= 50 -> stringResource(R.string.tier_platinum)
+            level >= 30 -> stringResource(R.string.tier_gold)
+            level >= 10 -> stringResource(R.string.tier_silver)
+            else -> stringResource(R.string.tier_bronze)
+        }
+    val badgesUnlocked =
+        (if (playlistCount > 0) 1 else 0) +
+            (if (albumCount > 0) 1 else 0) +
+            (if (artistCount > 0) 1 else 0) +
+            (if (level >= 10) 1 else 0) +
+            (if (level >= 30) 1 else 0) +
+            (if (level >= 50) 1 else 0)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        PilotCard(
+            level = level,
+            tier = tier,
+            totalXp = totalScore,
+            playlistCount = playlistCount,
+            albumCount = albumCount,
+            artistCount = artistCount,
+            badgesUnlocked = badgesUnlocked,
         )
 
-    // --- 3D interaction state -------------------------------------------------
+        Text(
+            text = stringResource(R.string.user_card_hint),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 12.5.sp,
+            textAlign = TextAlign.Center,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+        )
+
+        // Pastel 2×2 stat tiles
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(
+                    emoji = "♪",
+                    value = playlistCount.toString(),
+                    label = stringResource(R.string.user_card_playlists),
+                    container = TilePink,
+                    ink = TilePinkInk,
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    emoji = "◉",
+                    value = albumCount.toString(),
+                    label = stringResource(R.string.user_card_albums),
+                    container = TileGreen,
+                    ink = TileGreenInk,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(
+                    emoji = "⚡",
+                    value = totalScore.toString(),
+                    label = stringResource(R.string.user_card_xp_earned),
+                    container = TileYellow,
+                    ink = TileYellowInk,
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    emoji = "★",
+                    value = stringResource(R.string.user_card_rank_short, level),
+                    label = stringResource(R.string.user_card_rank),
+                    container = TilePurple,
+                    ink = TilePurpleInk,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Badge collection panel
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Color(0xFFF3F2F8))
+                    .padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.user_card_badges),
+                    color = InkDark,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier =
+                        Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE3E0F4)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "→",
+                        color = Color(0xFF4F5BD5),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.user_card_badges_count, badgesUnlocked, TotalBadges),
+                color = InkMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            WavyProgress(
+                progress = badgesUnlocked / TotalBadges.toFloat(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .padding(top = 8.dp),
+            )
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                BadgeChip(Color(0xFFF9DCE7), TilePinkInk)
+                BadgeChip(Color(0xFFD9F3E4), TileGreenInk)
+                BadgeChip(Color(0xFFD9EDFF), Color(0xFF3B7DD8))
+            }
+        }
+    }
+}
+
+/* ── The holographic pilot card ──────────────────────────────────────── */
+
+@Composable
+private fun PilotCard(
+    level: Int,
+    tier: String,
+    totalXp: Int,
+    playlistCount: Int,
+    albumCount: Int,
+    artistCount: Int,
+    badgesUnlocked: Int,
+) {
+    var flipped by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragYaw by remember { mutableFloatStateOf(0f) }
     var dragPitch by remember { mutableFloatStateOf(0f) }
+
+    val (deviceYaw, devicePitch) = rememberDeviceTilt()
 
     val dragRotY =
         animateFloatAsState(
@@ -114,37 +352,41 @@ fun NomaTuneUserCard(
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
             label = "dragPitch",
         )
+    val flipAngle by
+        animateFloatAsState(
+            targetValue = if (flipped) 180f else 0f,
+            animationSpec = tween(durationMillis = 650, easing = EaseInOut),
+            label = "flip",
+        )
 
-    // Idle sway so the card keeps moving in 3D even when untouched.
-    val sway = rememberInfiniteTransition(label = "cardSway")
+    // Idle sway keeps a whisper of motion even on a flat desk.
+    val sway = rememberInfiniteTransition(label = "sway")
     val idleYaw by
         sway.animateFloat(
-            initialValue = -7f,
-            targetValue = 7f,
+            initialValue = -4f,
+            targetValue = 4f,
             animationSpec =
-                infiniteRepeatable(
-                    animation = tween(durationMillis = 4600, easing = EaseInOutSine),
-                    repeatMode = RepeatMode.Reverse,
-                ),
+                infiniteRepeatable(tween(5000, easing = EaseInOutSine), RepeatMode.Reverse),
             label = "idleYaw",
         )
     val idlePitch by
         sway.animateFloat(
-            initialValue = -3.5f,
-            targetValue = 3.5f,
+            initialValue = -2.2f,
+            targetValue = 2.2f,
             animationSpec =
-                infiniteRepeatable(
-                    animation = tween(durationMillis = 6200, easing = EaseInOutSine),
-                    repeatMode = RepeatMode.Reverse,
-                ),
+                infiniteRepeatable(tween(6800, easing = EaseInOutSine), RepeatMode.Reverse),
             label = "idlePitch",
         )
 
+    val yaw = idleYaw + dragRotY.value + deviceYaw
+    val pitch = idlePitch + dragRotX.value + devicePitch
+    val showingBack = flipAngle > 90f
+
     Box(
         modifier =
-            modifier
+            Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         Box(
             modifier =
@@ -163,200 +405,43 @@ fun NomaTuneUserCard(
                         )
                     }
                     .graphicsLayer {
-                        rotationY = idleYaw + dragRotY.value
-                        rotationX = idlePitch + dragRotX.value
+                        rotationY = yaw + flipAngle
+                        rotationX = pitch
                         cameraDistance = 10f * density
                     }
                     .shadow(
-                        elevation = 12.dp,
-                        shape = RoundedCornerShape(24.dp),
-                        ambientColor = CardGradientMid,
-                        spotColor = CardGradientEnd,
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(28.dp),
+                        ambientColor = Color(0xFFB9A7E8),
+                        spotColor = Color(0xFF8E7BD6),
                     )
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(CardGradientStart, CardGradientMid, CardGradientEnd),
-                        ),
-                    ),
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(CardBase)
+                    .pointerInput(Unit) {
+                        detectTapGestures { flipped = !flipped }
+                    },
         ) {
-            // Gloss highlight that sweeps with the tilt (depth: floating above).
-            Box(
-                modifier =
-                    Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            translationX = (idleYaw + dragRotY.value) * 7f * density
-                            translationY = (idlePitch + dragRotX.value) * 4f * density
-                        }
-                        .background(
-                            Brush.linearGradient(
-                                colors =
-                                    listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.11f),
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.05f),
-                                        Color.Transparent,
-                                    ),
-                            ),
-                        ),
-            )
-
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                // Avatar row floats on the front plane (counter-parallax).
-                                translationX = -(idleYaw + dragRotY.value) * 2.2f * density
-                                translationY = -(idlePitch + dragRotX.value) * 1.8f * density
-                            },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Avatar with gold level badge
-                    Box {
-                        Image(
-                            painter = painterResource(R.drawable.nt_user_avatar),
-                            contentDescription = null,
-                            modifier =
-                                Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .border(width = 2.dp, color = Color.White.copy(alpha = 0.9f), shape = CircleShape),
-                        )
-                        Box(
-                            modifier =
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .offset(x = 3.dp, y = 3.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(LevelBadgeGold)
-                                    .border(width = 1.5.dp, color = Color(0xFF6B4A00), shape = CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "LV",
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF4A3200),
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = displayName,
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = stringResource(R.string.user_card_tagline),
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                        )
-                    }
-                    // Badge collection — deepest plane, counter-parallax.
-                    Row(
-                        modifier =
-                            Modifier.graphicsLayer {
-                                translationX = (idleYaw + dragRotY.value) * 3.4f * density
-                                translationY = (idlePitch + dragRotX.value) * 2.6f * density
-                            },
-                        horizontalArrangement = Arrangement.spacedBy((-6).dp),
-                    ) {
-                        listOf(
-                            Color(0xFFFFD54F),
-                            Color(0xFFFF80AB),
-                            Color(0xFF80D8FF),
-                        ).forEach { badgeColor ->
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(badgeColor.copy(alpha = 0.22f))
-                                        .border(width = 1.5.dp, color = badgeColor, shape = CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "々",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badgeColor,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.user_card_level, level),
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = stringResource(R.string.user_card_xp, xpInLevel),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { xpProgress },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(9.dp)
-                            .clip(RoundedCornerShape(5.dp)),
-                    color = XpFillColor,
-                    trackColor = Color.White.copy(alpha = 0.25f),
-                    drawStopIndicator = {},
+            if (!showingBack) {
+                PilotCardFront(
+                    level = level,
+                    tier = tier,
+                    totalXp = totalXp,
+                    playlistCount = playlistCount,
+                    albumCount = albumCount,
+                    artistCount = artistCount,
+                    yaw = yaw,
+                    pitch = pitch,
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                // Stats sit slightly behind the front plane.
-                                translationX = (idleYaw + dragRotY.value) * 1.4f * density
-                                translationY = (idlePitch + dragRotX.value) * 1.2f * density
-                            },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    UserStatTile(
-                        label = stringResource(R.string.user_card_playlists),
-                        value = playlistCount,
-                        modifier = Modifier.weight(1f),
-                    )
-                    UserStatTile(
-                        label = stringResource(R.string.user_card_albums),
-                        value = albumCount,
-                        modifier = Modifier.weight(1f),
-                    )
-                    UserStatTile(
-                        label = stringResource(R.string.user_card_artists),
-                        value = artistCount,
-                        modifier = Modifier.weight(1f),
-                    )
-                    UserStatTile(
-                        label = stringResource(R.string.user_card_total),
-                        value = totalCount,
-                        modifier = Modifier.weight(1f),
+            } else {
+                // Mirror back so its content reads correctly at 180°.
+                Box(modifier = Modifier.graphicsLayer { scaleX = -1f }) {
+                    PilotCardBack(
+                        level = level,
+                        tier = tier,
+                        totalXp = totalXp,
+                        badgesUnlocked = badgesUnlocked,
+                        yaw = yaw,
+                        pitch = pitch,
                     )
                 }
             }
@@ -365,33 +450,452 @@ fun NomaTuneUserCard(
 }
 
 @Composable
-private fun UserStatTile(
+private fun PilotCardFront(
+    level: Int,
+    tier: String,
+    totalXp: Int,
+    playlistCount: Int,
+    albumCount: Int,
+    artistCount: Int,
+    yaw: Float,
+    pitch: Float,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        // Holographic base, pastel blobs, rainbow foil and glint — drawn with
+        // the real layout size so the gradients land where they should.
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        drawRect(
+                            brush =
+                                Brush.linearGradient(
+                                    colors =
+                                        listOf(
+                                            Color(0xFFFFFAFC),
+                                            Color(0xFFF6F2FF),
+                                            Color(0xFFEFFBF6),
+                                        ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height),
+                                ),
+                        )
+                        fun blob(color: Color, cx: Float, cy: Float, radius: Float) {
+                            drawCircle(
+                                brush =
+                                    Brush.radialGradient(
+                                        colors = listOf(color, Color.Transparent),
+                                        center = Offset(cx, cy),
+                                        radius = radius,
+                                    ),
+                                radius = radius,
+                                center = Offset(cx, cy),
+                            )
+                        }
+                        blob(
+                            Color(0xFFF9D5E6).copy(alpha = 0.85f),
+                            size.width * 1.02f,
+                            size.height * 0.05f,
+                            size.width * 0.55f,
+                        )
+                        blob(
+                            Color(0xFFDCD2FF).copy(alpha = 0.80f),
+                            size.width * 1.05f,
+                            size.height * 0.75f,
+                            size.width * 0.52f,
+                        )
+                        blob(
+                            Color(0xFFD3F5E7).copy(alpha = 0.80f),
+                            size.width * 0.08f,
+                            size.height * 1.05f,
+                            size.width * 0.50f,
+                        )
+                        // Rainbow foil gliding with the tilt
+                        translate(yaw * 9f * density, pitch * 6f * density) {
+                            drawRect(
+                                brush =
+                                    Brush.linearGradient(
+                                        colors = FoilColors,
+                                        start = Offset.Zero,
+                                        end = Offset(size.width, size.height),
+                                    ),
+                                alpha = 0.5f,
+                            )
+                        }
+                        // Bright glint sweep
+                        translate(yaw * 16f * density, pitch * 9f * density) {
+                            drawRect(
+                                brush =
+                                    Brush.linearGradient(
+                                        colors =
+                                            listOf(
+                                                Color.Transparent,
+                                                Color.White.copy(alpha = 0.55f),
+                                                Color.Transparent,
+                                                Color.White.copy(alpha = 0.25f),
+                                                Color.Transparent,
+                                            ),
+                                        start = Offset(-size.width * 0.6f, 0f),
+                                        end = Offset(size.width * 1.6f, size.height),
+                                    ),
+                            )
+                        }
+                    },
+        )
+
+        Column(modifier = Modifier.padding(20.dp)) {
+            // Header: logo + NOMATUNE · TIER + LV pill
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher),
+                    contentDescription = null,
+                    modifier =
+                        Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                )
+                Spacer(modifier = Modifier.width(9.dp))
+                Text(
+                    text = stringResource(R.string.user_card_header, tier),
+                    color = InkDark,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(PillDark)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.user_card_level, level),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Avatar with squiggle ring + name block
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(76.dp)
+                            .drawBehind {
+                                val ring = Path()
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val base = size.minDimension / 2f - 5.dp.toPx()
+                                val steps = 360
+                                for (i in 0..steps) {
+                                    val a = (Math.PI * 2 * i) / steps
+                                    val r =
+                                        base +
+                                            3.5.dp.toPx() *
+                                                sin(14 * a).toFloat()
+                                    val x = (cx + r * cos(a)).toFloat()
+                                    val y = (cy + r * sin(a)).toFloat()
+                                    if (i == 0) ring.moveTo(x, y) else ring.lineTo(x, y)
+                                }
+                                ring.close()
+                                drawPath(ring, InkDark, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2.dp.toPx()))
+                            },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFECEAF3)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.nt_user_avatar),
+                            contentDescription = null,
+                            modifier =
+                                Modifier
+                                    .size(50.dp)
+                                    .clip(CircleShape),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text(
+                        text = stringResource(R.string.user_card_name),
+                        color = InkDark,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = stringResource(R.string.user_card_tier_xp, tier, totalXp),
+                        color = InkMuted,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Stats row + Since
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "$playlistCount  ·  $albumCount  ·  $artistCount",
+                    color = InkMuted,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.user_card_since),
+                    color = TealAccent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PilotCardBack(
+    level: Int,
+    tier: String,
+    totalXp: Int,
+    badgesUnlocked: Int,
+    yaw: Float,
+    pitch: Float,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        drawRect(
+                            brush =
+                                Brush.linearGradient(
+                                    colors =
+                                        listOf(
+                                            Color(0xFFF4EFFF),
+                                            Color(0xFFEAF7F2),
+                                            Color(0xFFFFF6FB),
+                                        ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height),
+                                ),
+                        )
+                        translate(yaw * 9f * density, pitch * 6f * density) {
+                            drawRect(
+                                brush =
+                                    Brush.linearGradient(
+                                        colors = FoilColors,
+                                        start = Offset.Zero,
+                                        end = Offset(size.width, size.height),
+                                    ),
+                                alpha = 0.45f,
+                            )
+                        }
+                    },
+        )
+
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.user_card_badges),
+                color = InkDark,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                listOf(
+                    Color(0xFFF9DCE7) to TilePinkInk,
+                    Color(0xFFD9F3E4) to TileGreenInk,
+                    Color(0xFFD9EDFF) to Color(0xFF3B7DD8),
+                ).forEach { (bg, ink) ->
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(64.dp)
+                                .clip(ScallopShape())
+                                .background(bg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "々",
+                            color = ink,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.user_card_badges_count, badgesUnlocked, TotalBadges),
+                color = InkMuted,
+                fontSize = 14.sp,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.user_card_level, level),
+                    color = PillDark,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.75f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.user_card_tier_xp, tier, totalXp),
+                    color = InkMuted,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+    }
+}
+
+/* ── Pastel stat tile ────────────────────────────────────────────────── */
+
+@Composable
+private fun StatTile(
+    emoji: String,
+    value: String,
     label: String,
-    value: Int,
+    container: Color,
+    ink: Color,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier =
             modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.16f))
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+                .clip(RoundedCornerShape(22.dp))
+                .background(container)
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(40.dp)
+                    .clip(ScallopShape(lobes = 10, depth = 0.05f))
+                    .background(ink.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = emoji,
+                color = ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(
+                text = value,
+                color = ink,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                text = label,
+                color = ink.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
+
+@Composable
+private fun WavyProgress(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val stroke = 6.dp.toPx()
+        val midY = size.height / 2f
+        val amplitude = (size.height / 2f) - stroke
+        val waves = 9f
+        val totalWavesWidth = size.width
+        val clamped = progress.coerceIn(0f, 1f)
+        val endX = totalWavesWidth * clamped
+
+        val path = Path()
+        var x = 0f
+        var first = true
+        while (x <= endX) {
+            val phase = (x / totalWavesWidth) * waves * 2f * Math.PI.toFloat()
+            val y = midY - sin(phase) * amplitude * 0.85f
+            if (first) {
+                path.moveTo(x, y)
+                first = false
+            } else {
+                path.lineTo(x, y)
+            }
+            x += 2.dp.toPx()
+        }
+        // Base track
+        val track = Path()
+        track.moveTo(0f, midY)
+        track.lineTo(size.width, midY)
+        drawPath(track, Color(0xFFDDD9EE), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        drawPath(path, Color(0xFF4F5BD5), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        // End dot
+        if (clamped > 0.02f) {
+            val phase = (endX / totalWavesWidth) * waves * 2f * Math.PI.toFloat()
+            val endY = midY - sin(phase) * amplitude * 0.85f
+            drawCircle(Color(0xFF4F5BD5), radius = stroke * 0.9f, center = Offset(endX, endY))
+        }
+    }
+}
+
+/* ── Badge chip ──────────────────────────────────────────────────────── */
+
+@Composable
+private fun BadgeChip(
+    container: Color,
+    ink: Color,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(58.dp)
+                .clip(ScallopShape())
+                .background(container),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = value.toString(),
-            color = Color.White,
-            fontSize = 16.sp,
+            text = "々",
+            color = ink,
+            fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = label,
-            color = Color.White.copy(alpha = 0.75f),
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
         )
     }
 }
