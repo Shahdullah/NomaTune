@@ -14,6 +14,7 @@ package com.shahdullah.nomatune.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shahdullah.nomatune.db.MusicDatabase
 import com.shahdullah.nomatune.innertube.YouTube
 import com.shahdullah.nomatune.innertube.models.AlbumItem
 import com.shahdullah.nomatune.innertube.models.ArtistItem
@@ -22,6 +23,8 @@ import com.shahdullah.nomatune.innertube.utils.completed
 import com.shahdullah.nomatune.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -30,10 +33,19 @@ enum class AccountContentType {
 }
 
 @HiltViewModel
-class AccountViewModel @Inject constructor() : ViewModel() {
+class AccountViewModel
+    @Inject
+    constructor(
+        private val database: MusicDatabase,
+    ) : ViewModel() {
     val playlists = MutableStateFlow<List<PlaylistItem>?>(null)
     val albums = MutableStateFlow<List<AlbumItem>?>(null)
     val artists = MutableStateFlow<List<ArtistItem>?>(null)
+
+    /** Total songs played — drives the Pilot card's XP and levels. */
+    val totalPlays =
+        database.getTotalPlays()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     
     // Selected content type for chips
     val selectedContentType = MutableStateFlow(AccountContentType.PLAYLISTS)

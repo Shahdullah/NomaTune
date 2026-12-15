@@ -63,9 +63,11 @@ jobs:
           echo "DEBUG_KEY_ALIAS=androiddebugkey"                         >> "$GITHUB_ENV"
           echo "DEBUG_KEY_PASSWORD=android"                              >> "$GITHUB_ENV"
 
-      # Build GMS / Mobile / Universal debug APK for CI verification
+      # Build GMS / Mobile / arm64 debug APK for CI verification.
+      # arm64 covers modern phones (the tester's vivo is arm64) and skips the
+      # x86/x86_64/armeabi native libs — roughly a third smaller than universal.
       - name: Build debug APK
-        run: ./gradlew assembleGmsMobileUniversalDebug --stacktrace
+        run: ./gradlew assembleGmsMobileArm64Debug --stacktrace
         env:
           # Debug builds are what actually get installed on the phones for testing, so they
           # need the same secrets the release build gets. Without this the app shipped with an
@@ -84,7 +86,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK="$(ls app/build/outputs/apk/gmsMobileUniversal/debug/*.apk)"
+          APK="$(ls app/build/outputs/apk/gmsMobileArm64/debug/*.apk)"
           echo "Publishing $APK ($(du -h "$APK" | cut -f1))"
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly "$APK" --clobber

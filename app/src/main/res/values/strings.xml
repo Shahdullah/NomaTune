@@ -1259,4 +1259,10 @@
     <string name="user_card_rank_short">Lvl %1$d</string>
     <string name="user_card_badges">Badge collection</string>
     <string name="user_card_badges_count">%1$d of %2$d unlocked</string>
+    <string name="user_card_change_name">Change display name</string>
+    <string name="user_card_name_save">Save</string>
+    <string name="user_card_name_cancel">Cancel</string>
+    <string name="user_card_level_up">LEVEL UP</string>
+    <string name="user_card_songs_played">%1$d songs played</string>
+    <string name="user_card_songs_to_next">%1$d songs to LV %2$d</string>
 </resources>

@@ -30,6 +30,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -46,15 +47,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +86,25 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.toArgb
+import androidx.datastore.preferences.core.edit
+import androidx.palette.graphics.Palette
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.shahdullah.nomatune.LocalPlayerConnection
 import com.shahdullah.nomatune.R
+import com.shahdullah.nomatune.constants.LastLevelKey
+import com.shahdullah.nomatune.constants.UserNameKey
+import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
+import com.shahdullah.nomatune.utils.dataStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -177,10 +203,13 @@ fun NomaTuneProfileSection(
     playlistCount: Int,
     albumCount: Int,
     artistCount: Int,
+    totalPlays: Int,
     modifier: Modifier = Modifier,
 ) {
-    val totalScore = playlistCount * 12 + albumCount * 8 + artistCount * 6
-    val level = 1 + totalScore / 60
+    // XP comes from real listening: every played song is worth 10 XP and every
+    // 100 XP (10 songs) is a new level — the card actually works as you listen.
+    val totalXp = totalPlays * 10
+    val level = 1 + totalXp / 100
     val tier =
         when {
             level >= 50 -> stringResource(R.string.tier_platinum)
@@ -196,16 +225,132 @@ fun NomaTuneProfileSection(
             (if (level >= 30) 1 else 0) +
             (if (level >= 50) 1 else 0)
 
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val defaultName = stringResource(R.string.user_card_name)
+    val userName by
+        remember(defaultName) {
+            context.dataStore.data.map { it[UserNameKey] ?: defaultName }
+        }.collectAsState(initial = defaultName)
+    var editingName by remember { mutableStateOf(false) }
+
+    // Level-up celebration: fires only when the level actually grows.
+    var showLevelUp by remember { mutableStateOf(false) }
+    LaunchedEffect(level) {
+        val stored = context.dataStore.data.first()[LastLevelKey] ?: level
+        if (level > stored) {
+            context.dataStore.edit { it[LastLevelKey] = level }
+            showLevelUp = true
+            delay(2_800)
+            showLevelUp = false
+        } else if (stored != level) {
+            context.dataStore.edit { it[LastLevelKey] = level }
+        }
+    }
+
+    // Song accent colors — the card tints with the playing song the same way
+    // the player's buttons do (PlayerColorExtractor + Palette).
+    val playerConnection = LocalPlayerConnection.current
+    val mediaMetadata =
+        if (playerConnection != null) {
+            playerConnection.mediaMetadata.collectAsStateWithLifecycle().value
+        } else {
+            null
+        }
+    var songAccent by remember { mutableStateOf<List<Color>>(emptyList()) }
+    val accentCache = remember { mutableMapOf<String, List<Color>>() }
+    val fallbackColor = MaterialTheme.colorScheme.surface.toArgb()
+    LaunchedEffect(mediaMetadata?.id, mediaMetadata?.thumbnailUrl) {
+        val metadata = mediaMetadata
+        val thumbUrl = metadata?.thumbnailUrl
+        if (metadata == null || thumbUrl.isNullOrBlank()) {
+            songAccent = emptyList()
+            return@LaunchedEffect
+        }
+        accentCache[metadata.id]?.let {
+            songAccent = it
+            return@LaunchedEffect
+        }
+        val request =
+            ImageRequest.Builder(context)
+                .data(thumbUrl)
+                .size(PlayerColorExtractor.Config.IMAGE_SIZE, PlayerColorExtractor.Config.IMAGE_SIZE)
+                .allowHardware(false)
+                .build()
+        val extracted =
+            runCatching {
+                val result = withContext(Dispatchers.IO) { context.imageLoader.execute(request) }
+                val bitmap = result.image?.toBitmap() ?: return@runCatching emptyList()
+                val palette =
+                    withContext(Dispatchers.Default) {
+                        Palette.from(bitmap)
+                            .maximumColorCount(PlayerColorExtractor.Config.MAX_COLOR_COUNT)
+                            .resizeBitmapArea(PlayerColorExtractor.Config.BITMAP_AREA)
+                            .generate()
+                    }
+                PlayerColorExtractor.extractGradientColors(
+                    palette = palette,
+                    fallbackColor = fallbackColor,
+                )
+            }.getOrDefault(emptyList())
+        if (extracted.isNotEmpty()) {
+            accentCache[metadata.id] = extracted
+            songAccent = extracted
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
-        PilotCard(
-            level = level,
-            tier = tier,
-            totalXp = totalScore,
-            playlistCount = playlistCount,
-            albumCount = albumCount,
-            artistCount = artistCount,
-            badgesUnlocked = badgesUnlocked,
-        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            PilotCard(
+                level = level,
+                tier = tier,
+                totalXp = totalXp,
+                playlistCount = playlistCount,
+                albumCount = albumCount,
+                artistCount = artistCount,
+                badgesUnlocked = badgesUnlocked,
+                totalPlays = totalPlays,
+                name = userName,
+                onEditName = { editingName = true },
+                accent = songAccent,
+            )
+
+            if (showLevelUp) {
+                var overlayShown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { overlayShown = true }
+                val overlayAlpha by
+                    animateFloatAsState(
+                        targetValue = if (overlayShown) 1f else 0f,
+                        animationSpec = tween(280),
+                        label = "levelUpAlpha",
+                    )
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .background(Color(0xE6211E33))
+                            .graphicsLayer { alpha = overlayAlpha },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("🎉", fontSize = 46.sp)
+                        Text(
+                            text = stringResource(R.string.user_card_level_up),
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp,
+                        )
+                        Text(
+                            text = stringResource(R.string.user_card_level, level),
+                            color = Color(0xFFFFD666),
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
 
         Text(
             text = stringResource(R.string.user_card_hint),
@@ -247,7 +392,7 @@ fun NomaTuneProfileSection(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile(
                     emoji = "⚡",
-                    value = totalScore.toString(),
+                    value = totalXp.toString(),
                     label = stringResource(R.string.user_card_xp_earned),
                     container = TileYellow,
                     ink = TileYellowInk,
@@ -311,6 +456,7 @@ fun NomaTuneProfileSection(
                         .fillMaxWidth()
                         .height(30.dp)
                         .padding(top = 8.dp),
+                fill = songAccent.firstOrNull() ?: Color(0xFF4F5BD5),
             )
             Row(
                 modifier = Modifier.padding(top = 6.dp),
@@ -321,6 +467,18 @@ fun NomaTuneProfileSection(
                 BadgeChip(Color(0xFFD9EDFF), Color(0xFF3B7DD8))
             }
         }
+    }
+
+    if (editingName) {
+        NameDialog(
+            initial = userName,
+            onDismiss = { editingName = false },
+            onSave = { value ->
+                coroutineScope.launch {
+                    context.dataStore.edit { it[UserNameKey] = value }
+                }
+            },
+        )
     }
 }
 
@@ -335,6 +493,10 @@ private fun PilotCard(
     albumCount: Int,
     artistCount: Int,
     badgesUnlocked: Int,
+    totalPlays: Int,
+    name: String,
+    onEditName: () -> Unit,
+    accent: List<Color>,
 ) {
     var flipped by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
@@ -434,6 +596,9 @@ private fun PilotCard(
                     artistCount = artistCount,
                     yaw = yaw,
                     pitch = pitch,
+                    name = name,
+                    onEditName = onEditName,
+                    accent = accent,
                 )
             } else {
                 // Mirror back so its content reads correctly at 180°.
@@ -445,6 +610,8 @@ private fun PilotCard(
                         badgesUnlocked = badgesUnlocked,
                         yaw = yaw,
                         pitch = pitch,
+                        totalPlays = totalPlays,
+                        accent = accent,
                     )
                 }
             }
@@ -462,7 +629,12 @@ private fun PilotCardFront(
     artistCount: Int,
     yaw: Float,
     pitch: Float,
+    name: String,
+    onEditName: () -> Unit,
+    accent: List<Color>,
 ) {
+    // Foil follows the playing song's colors, falling back to the rainbow.
+    val foilStops = if (accent.isNotEmpty()) accent else FoilColors
     Box(modifier = Modifier.fillMaxWidth()) {
         // Holographic base, pastel blobs, rainbow foil and glint — drawn with
         // the real layout size so the gradients land where they should.
@@ -518,7 +690,7 @@ private fun PilotCardFront(
                         drawRect(
                             brush =
                                 Brush.linearGradient(
-                                    colors = FoilColors,
+                                    colors = foilStops,
                                     start = Offset.Zero,
                                     end = Offset(size.width, size.height),
                                 ),
@@ -584,7 +756,7 @@ private fun PilotCardFront(
                     modifier =
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(PillDark)
+                            .background(accent.firstOrNull()?.darkened(0.6f) ?: PillDark)
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
                     Text(
@@ -644,9 +816,9 @@ private fun PilotCardFront(
                     }
                 }
                 Spacer(modifier = Modifier.width(16.dp))
-                Column {
+                Column(modifier = Modifier.clickable(onClick = onEditName)) {
                     Text(
-                        text = stringResource(R.string.user_card_name),
+                        text = name,
                         color = InkDark,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Medium,
@@ -654,7 +826,7 @@ private fun PilotCardFront(
                     )
                     Text(
                         text = stringResource(R.string.user_card_tier_xp, tier, totalXp),
-                        color = InkMuted,
+                        color = accent.firstOrNull() ?: InkMuted,
                         fontSize = 15.sp,
                         maxLines = 1,
                     )
@@ -691,7 +863,10 @@ private fun PilotCardBack(
     badgesUnlocked: Int,
     yaw: Float,
     pitch: Float,
+    totalPlays: Int,
+    accent: List<Color>,
 ) {
+    val foilStops = if (accent.isNotEmpty()) accent else FoilColors
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier =
@@ -714,7 +889,7 @@ private fun PilotCardBack(
                         drawRect(
                             brush =
                                 Brush.linearGradient(
-                                    colors = FoilColors,
+                                    colors = foilStops,
                                     start = Offset.Zero,
                                     end = Offset(size.width, size.height),
                                 ),
@@ -762,7 +937,18 @@ private fun PilotCardBack(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.user_card_songs_played, totalPlays),
+                color = accent.firstOrNull() ?: InkMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                text = stringResource(R.string.user_card_songs_to_next, (level * 100 - totalXp) / 10, level + 1),
+                color = InkMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 1.dp),
+            )
             Text(
                 text = stringResource(R.string.user_card_badges_count, badgesUnlocked, TotalBadges),
                 color = InkMuted,
@@ -852,6 +1038,7 @@ private fun StatTile(
 private fun WavyProgress(
     progress: Float,
     modifier: Modifier = Modifier,
+    fill: Color = Color(0xFF4F5BD5),
 ) {
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val stroke = 6.dp.toPx()
@@ -881,12 +1068,12 @@ private fun WavyProgress(
         track.moveTo(0f, midY)
         track.lineTo(size.width, midY)
         drawPath(track, Color(0xFFDDD9EE), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-        drawPath(path, Color(0xFF4F5BD5), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        drawPath(path, fill, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
         // End dot
         if (clamped > 0.02f) {
             val phase = (endX / totalWavesWidth) * waves * 2f * Math.PI.toFloat()
             val endY = midY - sin(phase) * amplitude * 0.85f
-            drawCircle(Color(0xFF4F5BD5), radius = stroke * 0.9f, center = Offset(endX, endY))
+            drawCircle(fill, radius = stroke * 0.9f, center = Offset(endX, endY))
         }
     }
 }
@@ -913,4 +1100,42 @@ private fun BadgeChip(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+/** Slightly darken a color (used for the LV pill over song accents). */
+private fun Color.darkened(factor: Float): Color =
+    Color(red = red * factor, green = green * factor, blue = blue * factor, alpha = alpha)
+
+/** Tap-the-name dialog: keeps the pilot name local and editable. */
+@Composable
+private fun NameDialog(
+    initial: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.user_card_change_name)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(24) },
+                singleLine = true,
+                label = { Text(stringResource(R.string.user_card_name)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(text.trim().ifEmpty { initial })
+                    onDismiss()
+                },
+            ) { Text(stringResource(R.string.user_card_name_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.user_card_name_cancel)) }
+        },
+    )
 }

@@ -70,6 +70,7 @@ fun AccountScreen(
     val playlists by viewModel.playlists.collectAsState()
     val albums by viewModel.albums.collectAsState()
     val artists by viewModel.artists.collectAsState()
+    val totalPlays by viewModel.totalPlays.collectAsState()
     val selectedContentType by viewModel.selectedContentType.collectAsState()
 
     LazyVerticalGrid(
@@ -81,6 +82,7 @@ fun AccountScreen(
                 playlistCount = playlists?.size ?: 0,
                 albumCount = albums?.size ?: 0,
                 artistCount = artists?.size ?: 0,
+                totalPlays = totalPlays,
             )
         }
 
