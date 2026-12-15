@@ -388,6 +388,7 @@ androidComponents {
             tasks.register<GenerateIconPackTask>("generate${capitalizedVariantName}IconPack") {
                 metadataFile.set(rootProject.layout.projectDirectory.file("IconPack/metadata.json"))
                 svgDirectory.set(rootProject.layout.projectDirectory.dir("IconPack/svg"))
+                pngDirectory.set(rootProject.layout.projectDirectory.dir("IconPack/png"))
                 applicationId.set(variant.applicationId)
                 targetActivityClassName.set("com.shahdullah.nomatune.MainActivity")
                 resourceOutputDirectory.set(

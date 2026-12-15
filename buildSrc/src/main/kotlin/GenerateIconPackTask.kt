@@ -27,6 +27,8 @@ import org.gradle.api.tasks.TaskAction
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -42,6 +44,10 @@ abstract class GenerateIconPackTask : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val svgDirectory: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val pngDirectory: DirectoryProperty
 
     @get:Input
     abstract val applicationId: Property<String>
@@ -99,48 +105,64 @@ abstract class GenerateIconPackTask : DefaultTask() {
                     throw GradleException("IconPack generated identifier collision for Id \"$id\".")
                 }
 
-                val sourceFile = resolveSource(source)
-                val analysis = analyzeSvg(sourceFile)
-                val hasIntegratedBackground =
-                    when (backgroundMode.lowercase()) {
-                        "" -> {
-                            analysis.hasIntegratedBackground
-                        }
-
-                        IntegratedBackgroundMode -> {
-                            true
-                        }
-
-                        TransparentBackgroundMode -> {
-                            false
-                        }
-
-                        else -> {
-                            throw GradleException(
-                                "IconPack BackgroundMode \"$backgroundMode\" for Id \"$id\" must be " +
-                                    "\"$IntegratedBackgroundMode\" or \"$TransparentBackgroundMode\".",
-                            )
-                        }
-                    }
+                val resolved = resolveSource(source)
+                val sourceFile = resolved.file
                 val drawableName = "icon_pack_$hash"
                 val targetFile = File(resourcesDirectory, "drawable-nodpi/$drawableName.png")
                 targetFile.parentFile.mkdirs()
-                rasterizeSvg(sourceFile, targetFile)
-                val backgroundColor =
-                    if (configuredBackgroundColor.isEmpty()) {
-                        if (hasIntegratedBackground) {
-                            targetFile.readOpaqueCornerColor()
-                                ?: analysis.recommendedBackgroundColor
-                        } else {
-                            analysis.recommendedBackgroundColor
-                        }
-                    } else {
-                        configuredBackgroundColor.toOpaqueColor()
-                            ?: throw GradleException(
-                                "IconPack BackgroundColor \"$configuredBackgroundColor\" for Id \"$id\" " +
-                                    "must be a literal hex color.",
+
+                val hasIntegratedBackground: Boolean
+                val backgroundColor: String
+                when (resolved.kind) {
+                    SourceKind.Png -> {
+                        if (backgroundMode.equals(TransparentBackgroundMode, ignoreCase = true)) {
+                            throw GradleException(
+                                "IconPack BackgroundMode \"$backgroundMode\" for Id \"$id\" " +
+                                    "is not supported for PNG sources.",
                             )
+                        }
+                        rasterizePng(sourceFile, targetFile)
+                        hasIntegratedBackground = true
+                        backgroundColor =
+                            resolveConfiguredBackground(configuredBackgroundColor, id)
+                                ?: targetFile.readOpaqueCornerColor()
+                                ?: DefaultRasterBackgroundFallback
                     }
+
+                    SourceKind.Svg -> {
+                        val analysis = analyzeSvg(sourceFile)
+                        hasIntegratedBackground =
+                            when (backgroundMode.lowercase()) {
+                                "" -> {
+                                    analysis.hasIntegratedBackground
+                                }
+
+                                IntegratedBackgroundMode -> {
+                                    true
+                                }
+
+                                TransparentBackgroundMode -> {
+                                    false
+                                }
+
+                                else -> {
+                                    throw GradleException(
+                                        "IconPack BackgroundMode \"$backgroundMode\" for Id \"$id\" must be " +
+                                            "\"$IntegratedBackgroundMode\" or \"$TransparentBackgroundMode\".",
+                                    )
+                                }
+                            }
+                        rasterizeSvg(sourceFile, targetFile)
+                        backgroundColor =
+                            resolveConfiguredBackground(configuredBackgroundColor, id)
+                                ?: if (hasIntegratedBackground) {
+                                    targetFile.readOpaqueCornerColor()
+                                        ?: analysis.recommendedBackgroundColor
+                                } else {
+                                    analysis.recommendedBackgroundColor
+                                }
+                    }
+                }
 
                 mapOf(
                     "id" to id,
@@ -185,20 +207,82 @@ abstract class GenerateIconPackTask : DefaultTask() {
             ?: throw GradleException("IconPack metadata.json must contain a JSON array.")
     }
 
-    private fun resolveSource(source: String): File {
-        if (!source.endsWith(".svg", ignoreCase = true) ||
-            source.contains('/') ||
-            source.contains('\\')
-        ) {
-            throw GradleException("IconPack Source \"$source\" must be an SVG basename.")
+    private fun resolveSource(source: String): ResolvedSource {
+        if (source.contains('/') || source.contains('\\')) {
+            throw GradleException("IconPack Source \"$source\" must be a bare file name.")
         }
-
-        val root = svgDirectory.get().asFile.canonicalFile
+        val kind =
+            when {
+                source.endsWith(".svg", ignoreCase = true) -> SourceKind.Svg
+                source.endsWith(".png", ignoreCase = true) -> SourceKind.Png
+                else ->
+                    throw GradleException(
+                        "IconPack Source \"$source\" must be an .svg or .png basename.",
+                    )
+            }
+        val root =
+            (if (kind == SourceKind.Svg) svgDirectory else pngDirectory).get().asFile.canonicalFile
         val sourceFile = File(root, source).canonicalFile
         if (sourceFile.parentFile != root || !sourceFile.isFile) {
             throw GradleException("IconPack Source \"$source\" is missing from ${root.path}.")
         }
-        return sourceFile
+        return ResolvedSource(sourceFile, kind)
+    }
+
+    private fun resolveConfiguredBackground(
+        configuredBackgroundColor: String,
+        id: String,
+    ): String? {
+        if (configuredBackgroundColor.isEmpty()) return null
+        return configuredBackgroundColor.toOpaqueColor()
+            ?: throw GradleException(
+                "IconPack BackgroundColor \"$configuredBackgroundColor\" for Id \"$id\" " +
+                    "must be a literal hex color.",
+            )
+    }
+
+    private fun rasterizePng(
+        sourceFile: File,
+        targetFile: File,
+    ) {
+        val image =
+            try {
+                ImageIO.read(sourceFile)
+            } catch (error: Exception) {
+                throw GradleException(
+                    "Unable to read IconPack Source \"${sourceFile.name}\".",
+                    error,
+                )
+            } ?: throw GradleException("IconPack Source \"${sourceFile.name}\" is not a readable image.")
+        if (image.width != image.height) {
+            throw GradleException("IconPack Source \"${sourceFile.name}\" must be square.")
+        }
+        val sized =
+            if (image.width == IconRasterSize) {
+                image
+            } else {
+                BufferedImage(IconRasterSize, IconRasterSize, BufferedImage.TYPE_INT_ARGB).also { scaled ->
+                    val graphics = scaled.createGraphics()
+                    graphics.setRenderingHint(
+                        RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BILINEAR,
+                    )
+                    graphics.drawImage(image, 0, 0, IconRasterSize, IconRasterSize, null)
+                    graphics.dispose()
+                }
+            }
+        val written =
+            try {
+                ImageIO.write(sized, "png", targetFile)
+            } catch (error: Exception) {
+                throw GradleException(
+                    "Unable to write IconPack raster \"${targetFile.name}\".",
+                    error,
+                )
+            }
+        if (!written) {
+            throw GradleException("Unable to write IconPack raster \"${targetFile.name}\".")
+        }
     }
 
     private fun rasterizeSvg(
@@ -612,6 +696,16 @@ ${aliases.prependIndent("        ")}
         val recommendedBackgroundColor: String,
     )
 
+    private data class ResolvedSource(
+        val file: File,
+        val kind: SourceKind,
+    )
+
+    private enum class SourceKind {
+        Svg,
+        Png,
+    }
+
     private data class ViewBox(
         val minX: Double,
         val minY: Double,
@@ -634,6 +728,7 @@ ${aliases.prependIndent("        ")}
         const val TransparentBackgroundMode = "transparent"
         const val DefaultPathFillColor = "#FF000000"
         const val DefaultTransparentIconBackground = "#FFFFFFFF"
+        const val DefaultRasterBackgroundFallback = "#FFFFFFFF"
         const val LightContrastingBackground = "#FFFFFFFF"
         const val DarkContrastingBackground = "#FF202124"
         const val ComplexArtworkPathThreshold = 32
