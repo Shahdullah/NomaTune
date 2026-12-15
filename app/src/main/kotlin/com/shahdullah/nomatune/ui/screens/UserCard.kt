@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -512,35 +513,33 @@ private fun PilotCardFront(
                             size.width * 0.50f,
                         )
                         // Rainbow foil gliding with the tilt
-                        translate(yaw * 9f * density, pitch * 6f * density) {
-                            drawRect(
-                                brush =
-                                    Brush.linearGradient(
-                                        colors = FoilColors,
-                                        start = Offset.Zero,
-                                        end = Offset(size.width, size.height),
-                                    ),
-                                alpha = 0.5f,
-                            )
-                        }
+                        drawRect(
+                            brush =
+                                Brush.linearGradient(
+                                    colors = FoilColors,
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height),
+                                ),
+                            topLeft = Offset(yaw * 9f * density, pitch * 6f * density),
+                            alpha = 0.5f,
+                        )
                         // Bright glint sweep
-                        translate(yaw * 16f * density, pitch * 9f * density) {
-                            drawRect(
-                                brush =
-                                    Brush.linearGradient(
-                                        colors =
-                                            listOf(
-                                                Color.Transparent,
-                                                Color.White.copy(alpha = 0.55f),
-                                                Color.Transparent,
-                                                Color.White.copy(alpha = 0.25f),
-                                                Color.Transparent,
-                                            ),
-                                        start = Offset(-size.width * 0.6f, 0f),
-                                        end = Offset(size.width * 1.6f, size.height),
-                                    ),
-                            )
-                        }
+                        drawRect(
+                            brush =
+                                Brush.linearGradient(
+                                    colors =
+                                        listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.55f),
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.25f),
+                                            Color.Transparent,
+                                        ),
+                                    start = Offset(-size.width * 0.6f, 0f),
+                                    end = Offset(size.width * 1.6f, size.height),
+                                ),
+                            topLeft = Offset(yaw * 16f * density, pitch * 9f * density),
+                        )
                     },
         )
 
@@ -695,17 +694,16 @@ private fun PilotCardBack(
                                     end = Offset(size.width, size.height),
                                 ),
                         )
-                        translate(yaw * 9f * density, pitch * 6f * density) {
-                            drawRect(
-                                brush =
-                                    Brush.linearGradient(
-                                        colors = FoilColors,
-                                        start = Offset.Zero,
-                                        end = Offset(size.width, size.height),
-                                    ),
-                                alpha = 0.45f,
-                            )
-                        }
+                        drawRect(
+                            brush =
+                                Brush.linearGradient(
+                                    colors = FoilColors,
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height),
+                                ),
+                            topLeft = Offset(yaw * 9f * density, pitch * 6f * density),
+                            alpha = 0.45f,
+                        )
                     },
         )
 
