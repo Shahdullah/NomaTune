@@ -13,6 +13,7 @@
 package com.shahdullah.nomatune.ui.screens
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -63,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.graphicsLayer
@@ -545,15 +547,30 @@ private fun PilotCardFront(
 
         Column(modifier = Modifier.padding(20.dp)) {
             // Header: logo + NOMATUNE · TIER + LV pill
+            // Adaptive launcher icons are XML — painterResource can't load them
+            // (only vectors / PNG / JPG / WEBP), so rasterize once to a bitmap.
+            val context = LocalContext.current
+            val logo = remember(context) {
+                runCatching {
+                    context.getDrawable(R.mipmap.ic_launcher)?.let { d ->
+                        val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                        d.setBounds(0, 0, 96, 96)
+                        d.draw(android.graphics.Canvas(bmp))
+                        bmp.asImageBitmap()
+                    }
+                }.getOrNull()
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
-                    contentDescription = null,
-                    modifier =
-                        Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                )
+                logo?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = null,
+                        modifier =
+                            Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
                 Spacer(modifier = Modifier.width(9.dp))
                 Text(
                     text = stringResource(R.string.user_card_header, tier),
