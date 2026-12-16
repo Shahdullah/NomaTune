@@ -31,6 +31,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,12 +50,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import com.shahdullah.nomatune.ui.component.BackAwareModalBottomSheet
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -146,7 +159,15 @@ private val FoilColors =
 
 private const val MaxYawDegrees = 16f
 private const val MaxPitchDegrees = 13f
-private const val TotalBadges = 6
+
+/** One listening badge: display, unlock state, and progress toward it. */
+private data class BadgeItem(
+    val title: String,
+    val desc: String,
+    val unlocked: Boolean,
+    val current: Int,
+    val goal: Int,
+)
 
 /** N-lobed scalloped "flower" shape used for badges, like Orion's. */
 private class ScallopShape(
@@ -229,41 +250,39 @@ fun NomaTuneProfileSection(
             level >= 10 -> stringResource(R.string.tier_silver)
             else -> stringResource(R.string.tier_bronze)
         }
-    // Listening badges — earned by actually playing songs (plus level milestones).
-    val badgeDefs =
+    // Listening badges — unlock by playing songs and leveling up, grouped like
+    // Orion's badge archive. (title, desc, unlocked, current, goal).
+    fun badge(title: String, desc: String, goal: Int, current: Int) =
+        BadgeItem(title, desc, current >= goal, current, goal)
+    val badgeGroups: List<Pair<String, List<BadgeItem>>> =
         listOf(
-            Triple(
-                stringResource(R.string.badge_first_name),
-                stringResource(R.string.badge_first_desc),
-                totalPlays >= 1,
-            ),
-            Triple(
-                stringResource(R.string.badge_ten_name),
-                stringResource(R.string.badge_ten_desc),
-                totalPlays >= 10,
-            ),
-            Triple(
-                stringResource(R.string.badge_fifty_name),
-                stringResource(R.string.badge_fifty_desc),
-                totalPlays >= 50,
-            ),
-            Triple(
-                stringResource(R.string.badge_hundred_name),
-                stringResource(R.string.badge_hundred_desc),
-                totalPlays >= 100,
-            ),
-            Triple(
-                stringResource(R.string.badge_silver_name),
-                stringResource(R.string.badge_silver_desc),
-                level >= 10,
-            ),
-            Triple(
-                stringResource(R.string.badge_gold_name),
-                stringResource(R.string.badge_gold_desc),
-                level >= 30,
-            ),
+            stringResource(R.string.badge_group_first) to
+                listOf(
+                    badge(stringResource(R.string.badge_first_name), stringResource(R.string.badge_first_desc), 1, totalPlays),
+                    badge(stringResource(R.string.badge_warm_name), stringResource(R.string.badge_warm_desc), 5, totalPlays),
+                    badge(stringResource(R.string.badge_ten_name), stringResource(R.string.badge_ten_desc), 10, totalPlays),
+                ),
+            stringResource(R.string.badge_group_marathon) to
+                listOf(
+                    badge(stringResource(R.string.badge_fifty_name), stringResource(R.string.badge_fifty_desc), 50, totalPlays),
+                    badge(stringResource(R.string.badge_hundred_name), stringResource(R.string.badge_hundred_desc), 100, totalPlays),
+                    badge(stringResource(R.string.badge_big_name), stringResource(R.string.badge_big_desc), 250, totalPlays),
+                    badge(stringResource(R.string.badge_unstoppable_name), stringResource(R.string.badge_unstoppable_desc), 500, totalPlays),
+                    badge(stringResource(R.string.badge_legend_name), stringResource(R.string.badge_legend_desc), 1000, totalPlays),
+                ),
+            stringResource(R.string.badge_group_levels) to
+                listOf(
+                    badge(stringResource(R.string.badge_silver_name), stringResource(R.string.badge_silver_desc), 10, level),
+                    badge(stringResource(R.string.badge_gold_name), stringResource(R.string.badge_gold_desc), 30, level),
+                    badge(stringResource(R.string.badge_platinum_name), stringResource(R.string.badge_platinum_desc), 50, level),
+                ),
+            stringResource(R.string.badge_group_month) to
+                listOf(
+                    badge(stringResource(R.string.badge_month_name), stringResource(R.string.badge_month_desc), 30, playsThisMonth),
+                ),
         )
-    val badgesUnlocked = badgeDefs.count { it.third }
+    val badgeDefs = badgeGroups.flatMap { it.second }
+    val badgesUnlocked = badgeDefs.count { it.unlocked }
     var showBadges by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -517,35 +536,74 @@ fun NomaTuneProfileSection(
                 }
             }
             Text(
-                text = stringResource(R.string.user_card_badges_count, badgesUnlocked, TotalBadges),
+                text = stringResource(R.string.user_card_badges_count, badgesUnlocked, badgeDefs.size),
                 color = scheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
-            WavyProgress(
-                progress = badgesUnlocked / TotalBadges.toFloat(),
+            ThinProgress(
+                progress = badgesUnlocked / badgeDefs.size.toFloat(),
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(30.dp)
+                        .height(16.dp)
                         .padding(top = 8.dp),
                 fill = songAccent.firstOrNull() ?: scheme.primary,
                 track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
+            // Orion-style medallion row: scalloped 々 badges with lock/check chip.
             Row(
                 modifier = Modifier.padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                BadgeChip(scheme.primaryContainer, scheme.onPrimaryContainer)
-                BadgeChip(scheme.secondaryContainer, scheme.onSecondaryContainer)
-                BadgeChip(scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                badgeDefs.take(3).forEach { item ->
+                    Box(modifier = Modifier.size(58.dp)) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .matchParentSize()
+                                    .clip(ScallopShape())
+                                    .background(
+                                        if (item.unlocked) songAccent.firstOrNull() ?: scheme.primary
+                                        else scheme.surfaceVariant,
+                                    ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "々",
+                                color = if (item.unlocked) Color.White else scheme.onSurfaceVariant,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(20.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .clip(CircleShape)
+                                    .background(scheme.surface)
+                                    .border(1.dp, scheme.outline.copy(alpha = 0.3f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (item.unlocked) Icons.Filled.Check else Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = if (item.unlocked) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
     if (editingName) {
-        NameDialog(
+        EditProfileSheet(
             initial = userName,
+            avatarBitmap = avatarBitmap,
+            onPickAvatar = { avatarPicker.launch("image/*") },
             onDismiss = { editingName = false },
             onSave = { value ->
                 coroutineScope.launch {
@@ -556,7 +614,11 @@ fun NomaTuneProfileSection(
     }
 
     if (showBadges) {
-        BadgeDialog(badgeDefs = badgeDefs, onDismiss = { showBadges = false })
+        BadgeArchiveSheet(
+            badgeGroups = badgeGroups,
+            badgeDefs = badgeDefs,
+            onDismiss = { showBadges = false },
+        )
     }
 }
 
@@ -1062,12 +1124,12 @@ private fun PilotCardBack(
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
-            WavyProgress(
+            ThinProgress(
                 progress = (totalXp % 100) / 100f,
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(30.dp),
+                        .height(16.dp),
                 fill = accent.firstOrNull() ?: scheme.primary,
                 track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
@@ -1143,64 +1205,41 @@ private fun StatTile(
 /* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
 
 /**
- * Snake-style progress: the whole bar IS one wave that slithers (its phase animates
- * forever), filled part in the accent color, remainder fading into [track]. No straight
- * under-line — the moving wave is the bar.
+ * Thin straight progress line, Orion style: subtle track, accent fill, end dot.
  */
 @Composable
-private fun WavyProgress(
+private fun ThinProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     fill: Color = Color(0xFF4F5BD5),
     track: Color = Color(0x33000000),
 ) {
-    val infinite = rememberInfiniteTransition(label = "wavy")
-    val phase by
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
-            label = "wavePhase",
-        )
     androidx.compose.foundation.Canvas(modifier = modifier) {
-        val stroke = 6.dp.toPx()
+        val stroke = 3.dp.toPx()
         val midY = size.height / 2f
-        val amplitude = (size.height / 2f) - stroke
-        val waves = 9f
         val clamped = progress.coerceIn(0f, 1f)
         val endX = size.width * clamped
-        val step = 2.dp.toPx()
-
-        fun wavePath(from: Float, to: Float): Path {
-            val p = Path()
-            var x = from
-            var first = true
-            while (x <= to) {
-                val angle = phase + (x / size.width) * waves * 2f * Math.PI.toFloat()
-                val y = midY - sin(angle) * amplitude * 0.85f
-                if (first) {
-                    p.moveTo(x, y)
-                    first = false
-                } else {
-                    p.lineTo(x, y)
-                }
-                x += step
-            }
-            return p
-        }
-
-        val style =
-            androidx.compose.ui.graphics.drawscope.Stroke(
-                width = stroke,
+        drawLine(
+            color = track,
+            start = Offset(0f, midY),
+            end = Offset(size.width, midY),
+            strokeWidth = stroke,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        if (endX > 1f) {
+            drawLine(
+                color = fill,
+                start = Offset(0f, midY),
+                end = Offset(endX, midY),
+                strokeWidth = stroke,
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
-        if (endX > step) drawPath(wavePath(0f, endX), fill, style = style)
-        if (endX < size.width - step) drawPath(wavePath(endX, size.width), track, style = style)
-        if (clamped > 0.02f) {
-            val angle = phase + clamped * waves * 2f * Math.PI.toFloat()
-            val endY = midY - sin(angle) * amplitude * 0.85f
-            drawCircle(fill, radius = stroke * 0.9f, center = Offset(endX, endY))
         }
+        drawCircle(
+            color = fill,
+            radius = stroke * 1.7f,
+            center = Offset(endX.coerceAtMost(size.width), midY),
+        )
     }
 }
 
@@ -1411,5 +1450,386 @@ private fun BadgeCard(
             fontSize = 12.sp,
             maxLines = 2,
         )
+    }
+}
+
+/**
+ * Mochy-style "Edit profile" bottom sheet: avatar (tap = change photo),
+ * username field, privacy note, Done button.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditProfileSheet(
+    initial: String,
+    avatarBitmap: ImageBitmap?,
+    onPickAvatar: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    val scheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    BackAwareModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = scheme.surface,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 4.dp, bottom = 28.dp),
+        ) {
+            // Header avatar — tap to pick a new photo.
+            Box(
+                modifier =
+                    Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceVariant)
+                        .clickable(onClick = onPickAvatar),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (avatarBitmap != null) {
+                    Image(
+                        bitmap = avatarBitmap,
+                        contentDescription = null,
+                        modifier =
+                            Modifier
+                                .size(64.dp)
+                                .clip(CircleShape),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.nt_user_avatar),
+                        contentDescription = null,
+                        modifier =
+                            Modifier
+                                .size(48.dp)
+                                .clip(CircleShape),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.user_card_edit_profile),
+                color = scheme.onSurface,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = stringResource(R.string.user_card_username),
+                color = scheme.onSurfaceVariant,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(24) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = stringResource(R.string.user_card_profile_picture),
+                color = scheme.onSurfaceVariant,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier =
+                    Modifier
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceVariant)
+                        .clickable(onClick = onPickAvatar),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (avatarBitmap != null) {
+                    Image(
+                        bitmap = avatarBitmap,
+                        contentDescription = null,
+                        modifier =
+                            Modifier
+                                .size(96.dp)
+                                .clip(CircleShape),
+                    )
+                } else {
+                    Text(
+                        text = "+",
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Light,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = stringResource(R.string.user_card_privacy),
+                color = scheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = {
+                    onSave(text.trim().ifEmpty { initial })
+                    onDismiss()
+                },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                shape = RoundedCornerShape(50),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary,
+                    ),
+            ) {
+                Text(
+                    text = stringResource(R.string.user_card_done),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Orion-style badge archive sheet: title + count pill, subtitle, thin line,
+ * featured "next badge" card, then themed sections of 々 medallions with
+ * lock/check chips. Colors follow the current theme (and song).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BadgeArchiveSheet(
+    badgeGroups: List<Pair<String, List<BadgeItem>>>,
+    badgeDefs: List<BadgeItem>,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val unlockedCount = badgeDefs.count { it.unlocked }
+    val featured = badgeDefs.firstOrNull { !it.unlocked } ?: badgeDefs.last()
+    BackAwareModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = scheme.surface,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxHeight(0.92f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp, bottom = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.user_card_archive_title),
+                    color = scheme.onSurface,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(scheme.primary)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "$unlockedCount/${badgeDefs.size}",
+                        color = scheme.onPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.user_card_archive_sub),
+                color = scheme.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            ThinProgress(
+                progress = unlockedCount / badgeDefs.size.toFloat(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                fill = scheme.primary,
+                track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Featured card — the next badge on the road.
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(scheme.surfaceVariant)
+                        .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(72.dp)
+                            .clip(ScallopShape())
+                            .background(if (featured.unlocked) scheme.primary else scheme.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "々",
+                        color = if (featured.unlocked) scheme.onPrimary else scheme.onSurfaceVariant,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text =
+                            stringResource(
+                                if (featured.unlocked) R.string.user_card_unlocked else R.string.user_card_locked,
+                            ),
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = featured.title,
+                        color = scheme.onSurface,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = featured.desc,
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                    if (featured.goal > 1) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ThinProgress(
+                            progress = (featured.current.toFloat() / featured.goal).coerceIn(0f, 1f),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp),
+                            fill = scheme.primary,
+                            track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
+                        )
+                        Text(
+                            text = "${featured.current} / ${featured.goal}",
+                            color = scheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Themed sections of medallions.
+            badgeGroups.forEach { (group, items) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = group,
+                        color = scheme.onSurface,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${items.count { it.unlocked }}/${items.size}",
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                items.chunked(4).forEach { rowItems ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        rowItems.forEach { item ->
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(modifier = Modifier.size(64.dp)) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .matchParentSize()
+                                                .clip(ScallopShape())
+                                                .background(
+                                                    if (item.unlocked) scheme.primary
+                                                    else scheme.surfaceVariant,
+                                                ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "々",
+                                            color =
+                                                if (item.unlocked) scheme.onPrimary
+                                                else scheme.onSurfaceVariant,
+                                            fontSize = 26.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(20.dp)
+                                                .align(Alignment.BottomEnd)
+                                                .clip(CircleShape)
+                                                .background(scheme.surface)
+                                                .border(
+                                                    1.dp,
+                                                    scheme.outline.copy(alpha = 0.3f),
+                                                    CircleShape,
+                                                ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector =
+                                                if (item.unlocked) Icons.Filled.Check else Icons.Filled.Lock,
+                                            contentDescription = null,
+                                            tint =
+                                                if (item.unlocked) scheme.primary
+                                                else scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = item.title,
+                                    color =
+                                        if (item.unlocked) scheme.onSurface
+                                        else scheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                        repeat(4 - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
     }
 }

@@ -1282,4 +1282,27 @@
     <string name="badge_silver_desc">Reach level 10</string>
     <string name="badge_gold_name">Golden Ears</string>
     <string name="badge_gold_desc">Reach level 30</string>
+    <string name="badge_warm_name">Getting Warm</string>
+    <string name="badge_warm_desc">Listen to 5 songs</string>
+    <string name="badge_big_name">Big Hitter</string>
+    <string name="badge_big_desc">Listen to 250 songs</string>
+    <string name="badge_unstoppable_name">Unstoppable</string>
+    <string name="badge_unstoppable_desc">Listen to 500 songs</string>
+    <string name="badge_legend_name">Music Legend</string>
+    <string name="badge_legend_desc">Listen to 1000 songs</string>
+    <string name="badge_platinum_name">Platinum Ears</string>
+    <string name="badge_platinum_desc">Reach level 50</string>
+    <string name="badge_month_name">Month of Music</string>
+    <string name="badge_month_desc">Listen to 30 songs this month</string>
+    <string name="badge_group_first">First steps</string>
+    <string name="badge_group_marathon">Marathon</string>
+    <string name="badge_group_levels">Levels</string>
+    <string name="badge_group_month">This month</string>
+    <string name="user_card_archive_title">Badge archive</string>
+    <string name="user_card_archive_sub">Every badge you have earned from listening — and the road to the ones you have not.</string>
+    <string name="user_card_edit_profile">Edit profile</string>
+    <string name="user_card_username">username</string>
+    <string name="user_card_profile_picture">profile picture</string>
+    <string name="user_card_done">Done</string>
+    <string name="user_card_privacy">NomaTune never stores your data online!</string>
 </resources>
