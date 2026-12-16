@@ -1,1 +1,4 @@
 .gradle/
+.kotlin/
+build/
+*.bak
