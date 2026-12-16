@@ -1142,7 +1142,6 @@ private fun StatTile(
 
 /* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
 
-@Composable
 /**
  * Snake-style progress: the whole bar IS one wave that slithers (its phase animates
  * forever), filled part in the accent color, remainder fading into [track]. No straight
