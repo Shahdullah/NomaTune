@@ -53,7 +53,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Diamond
@@ -69,7 +75,18 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -122,6 +139,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -411,8 +429,63 @@ fun NomaTuneProfileSection(
             if (uri != null) pendingCropUri = uri
         }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+    val pageMeasurer = rememberTextMeasurer()
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .drawWithCache {
+                    // Mochy's page: near-black, a fine dot grid (their exact
+                    // 17dp / 1.3dp recipe) and the giant brand column behind.
+                    val giantStyle =
+                        TextStyle(
+                            color = Color(0xFF151515),
+                            fontSize = 96.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    var word = "NOMATUNE "
+                    while (pageMeasurer.measure(word, giantStyle).size.width < size.height) {
+                        word += "NOMATUNE "
+                    }
+                    val giantLayout = pageMeasurer.measure(word, giantStyle)
+                    val step = 17.dp.toPx().roundToInt().coerceAtLeast(4)
+                    val tile = ImageBitmap(step, step)
+                    androidx.compose.ui.graphics.Canvas(tile)
+                        .drawCircle(
+                            Offset(step / 2f, step / 2f),
+                            1.3.dp.toPx(),
+                            Paint().apply {
+                                color = Color.White
+                                isAntiAlias = true
+                            },
+                        )
+                    val dotBrush =
+                        ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+                    val dotFilter = ColorFilter.tint(Color(0xFF161616), BlendMode.SrcIn)
+                    onDrawBehind {
+                        drawRect(Color(0xFF0A0A0A))
+                        val cx = size.width * 0.86f
+                        val cy = size.height / 2f
+                        rotate(degrees = -90f, pivot = Offset(cx, cy)) {
+                            drawText(
+                                giantLayout,
+                                topLeft =
+                                    Offset(
+                                        cx - giantLayout.size.width / 2f,
+                                        cy - giantLayout.size.height / 2f,
+                                    ),
+                            )
+                        }
+                        drawRect(dotBrush, colorFilter = dotFilter)
+                    }
+                },
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, top = 36.dp, bottom = 14.dp),
+        ) {
             PilotCard(
                 level = level,
                 tier = tier,
@@ -570,7 +643,6 @@ fun NomaTuneProfileSection(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(16.dp)
                         .padding(top = 8.dp),
                 fill = songAccent.firstOrNull() ?: scheme.primary,
                 track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
@@ -590,10 +662,10 @@ fun NomaTuneProfileSection(
                             modifier =
                                 Modifier
                                     .size(58.dp)
-                                    .clip(ScallopShape())
+                                    .clip(if (item.unlocked) ScallopShape() else CircleShape)
                                     .background(
                                         if (item.unlocked) songAccent.firstOrNull() ?: scheme.primary
-                                        else scheme.surfaceVariant,
+                                        else scheme.surfaceContainerHighest,
                                     ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -604,13 +676,16 @@ fun NomaTuneProfileSection(
                                 modifier = Modifier.size(26.dp),
                             )
                         }
-                        // Orion's rounded snake orbiting the medallion.
-                        BadgeSnakeRing(
-                            fraction =
-                                if (item.unlocked) 1f else item.current.toFloat() / item.goal,
-                            modifier = Modifier.matchParentSize(),
-                            color = songAccent.firstOrNull() ?: scheme.primary,
-                        )
+                        // Orion's rule: only locked badges with progress wear
+                        // the wavy ring.
+                        if (!item.unlocked) {
+                            BadgeSnakeRing(
+                                fraction = item.current.toFloat() / item.goal,
+                                modifier = Modifier.matchParentSize(),
+                                color = songAccent.firstOrNull() ?: scheme.primary,
+                                track = scheme.surfaceContainerHighest,
+                            )
+                        }
                         Box(
                             modifier =
                                 Modifier
@@ -826,21 +901,63 @@ private fun PilotCardFront(
     onPickAvatar: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val textMeasurer = rememberTextMeasurer()
     Box(modifier = Modifier.fillMaxWidth()) {
-        // Flat black base, faint texture blobs and a grey sheen — drawn with
-        // the real layout size so everything lands where it should.
+        // Mochy's ID-card face: dark grey surface (never pure black) with the
+        // wavy-edged brand strip down the right edge.
         Box(
             modifier =
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        // Mochy-style: perfectly flat black — no blobs, no sheen,
-                        // no glint. Nothing moves on the surface at all.
-                        drawRect(Color.Black)
+                        drawRect(Color(0xFF171717))
+                        val stripW = size.width * 0.26f
+                        val baseX = size.width - stripW
+                        val waves = 6
+                        val waveH = size.height / waves
+                        val amp = waveH * 0.18f
+                        val strip = Path()
+                        var edgeX = baseX + amp
+                        strip.moveTo(size.width, 0f)
+                        strip.lineTo(edgeX, 0f)
+                        for (i in 0 until waves) {
+                            val y1 = (i + 1) * waveH
+                            val x1 = if (i % 2 == 0) baseX - amp else baseX + amp
+                            strip.cubicTo(edgeX, y1 - waveH / 2f, x1, y1 - waveH / 2f, x1, y1)
+                            edgeX = x1
+                        }
+                        strip.lineTo(size.width, size.height)
+                        strip.close()
+                        drawPath(strip, Color(0xFF222222))
+                        // Brand column turned on its side, exactly like Mochy's.
+                        var label = "NOMATUNE   "
+                        val labelStyle =
+                            TextStyle(
+                                color = Color(0xFFDCDCDC),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 3.sp,
+                            )
+                        while (textMeasurer.measure(label, labelStyle).size.width < size.height) {
+                            label += "NOMATUNE   "
+                        }
+                        val layout = textMeasurer.measure(label, labelStyle)
+                        val cx = size.width - stripW / 2f
+                        val cy = size.height / 2f
+                        rotate(degrees = -90f, pivot = Offset(cx, cy)) {
+                            drawText(
+                                layout,
+                                topLeft =
+                                    Offset(
+                                        cx - layout.size.width / 2f,
+                                        cy - layout.size.height / 2f,
+                                    ),
+                            )
+                        }
                     },
         )
 
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(start = 20.dp, top = 20.dp, end = 64.dp, bottom = 20.dp)) {
             // Header: logo + NOMATUNE · TIER + LV pill
             // Adaptive launcher icons are XML — painterResource can't load them
             // (only vectors / PNG / JPG / WEBP), so rasterize once to a bitmap.
@@ -1009,8 +1126,8 @@ private fun PilotCardBack(
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        // Mochy-style perfectly flat black back — no shine.
-                        drawRect(Color.Black)
+                        // Mochy's dark grey back — flat, never pure black.
+                        drawRect(Color(0xFF171717))
                     },
         )
 
@@ -1070,10 +1187,7 @@ private fun PilotCardBack(
             Spacer(modifier = Modifier.height(10.dp))
             ThinProgress(
                 progress = (totalXp % 100) / 100f,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 fill = accent.firstOrNull() ?: Color(0xFF9EC1FF),
                 track = Color.White.copy(alpha = 0.15f),
             )
@@ -1149,8 +1263,8 @@ private fun StatTile(
 /* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
 
 /**
- * Thin progress line that undulates like Orion's snake motion: a gentle wave
- * travels across the bar forever; the filled part wears the accent color.
+ * Thin progress line — Material3's wavy indicator, the exact same API Orion
+ * uses for its loader snake (flowing damped wave, animated by the framework).
  */
 @Composable
 private fun ThinProgress(
@@ -1159,55 +1273,12 @@ private fun ThinProgress(
     fill: Color = Color(0xFF4F5BD5),
     track: Color = Color(0x33000000),
 ) {
-    val infinite = rememberInfiniteTransition(label = "progress")
-    val phase by
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * Math.PI).toFloat(),
-            // Orion-fast: one full wave cycle every 700 ms.
-            animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing)),
-            label = "phase",
-        )
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        val stroke = 2.5.dp.toPx()
-        val midY = size.height / 2f
-        val amplitude = minOf(4.5.dp.toPx(), (size.height / 2f) - stroke)
-        val waves = 8f
-        val clamped = progress.coerceIn(0f, 1f)
-        val endX = size.width * clamped
-        val step = 2.dp.toPx()
-
-        fun wavePath(from: Float, to: Float): Path {
-            val p = Path()
-            var x = from
-            var first = true
-            while (x <= to) {
-                val angle = phase + (x / size.width) * waves * 2f * Math.PI.toFloat()
-                val y = midY - sin(angle) * amplitude
-                if (first) {
-                    p.moveTo(x, y)
-                    first = false
-                } else {
-                    p.lineTo(x, y)
-                }
-                x += step
-            }
-            return p
-        }
-
-        val style =
-            androidx.compose.ui.graphics.drawscope.Stroke(
-                width = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-        if (endX > step) drawPath(wavePath(0f, endX), fill, style = style)
-        if (endX < size.width - step) drawPath(wavePath(endX, size.width), track, style = style)
-        if (clamped > 0.02f) {
-            val angle = phase + clamped * waves * 2f * Math.PI.toFloat()
-            val endY = midY - sin(angle) * amplitude
-            drawCircle(fill, radius = stroke * 1.6f, center = Offset(endX, endY))
-        }
-    }
+    LinearWavyProgressIndicator(
+        progress = { progress.coerceIn(0f, 1f) },
+        modifier = modifier,
+        color = fill,
+        trackColor = track,
+    )
 }
 
 /* ── Badge chip ──────────────────────────────────────────────────────── */
@@ -1583,7 +1654,16 @@ private fun BadgeArchiveSheet(
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val unlockedCount = badgeDefs.count { it.unlocked }
-    val featured = badgeDefs.firstOrNull { !it.unlocked } ?: badgeDefs.last()
+    // Orion's spotlight: opens on the next badge worth chasing; tapping any
+    // badge takes it over and the page jumps up so the info is in view.
+    var focusTitle by remember {
+        mutableStateOf((badgeDefs.firstOrNull { !it.unlocked } ?: badgeDefs.last()).title)
+    }
+    val featured = badgeDefs.firstOrNull { it.title == focusTitle }
+        ?: badgeDefs.firstOrNull { !it.unlocked }
+        ?: badgeDefs.last()
+    val archiveScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     BackAwareModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1593,7 +1673,7 @@ private fun BadgeArchiveSheet(
             modifier =
                 Modifier
                     .fillMaxHeight(0.92f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(archiveScroll)
                     .padding(horizontal = 20.dp)
                     .padding(top = 4.dp, bottom = 28.dp),
         ) {
@@ -1629,79 +1709,102 @@ private fun BadgeArchiveSheet(
             Spacer(modifier = Modifier.height(14.dp))
             ThinProgress(
                 progress = unlockedCount / badgeDefs.size.toFloat(),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(14.dp),
+                modifier = Modifier.fillMaxWidth(),
                 fill = scheme.primary,
                 track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Featured card — the next badge on the road.
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(scheme.surfaceVariant)
-                        .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+            // Orion's spotlight: the focused badge, large — what it is, how to
+            // earn it and how far along the pilot is.
+            AnimatedContent(
+                targetState = featured.title,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "spot",
+            ) { title ->
+                val f = badgeDefs.firstOrNull { it.title == title } ?: featured
+                Row(
                     modifier =
                         Modifier
-                            .size(72.dp)
-                            .clip(ScallopShape())
-                            .background(if (featured.unlocked) scheme.primary else scheme.surface),
-                    contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(32.dp))
+                            .background(
+                                if (f.unlocked) scheme.primaryContainer
+                                else scheme.surfaceContainerHigh,
+                            )
+                            .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = featured.icon,
-                        contentDescription = featured.title,
-                        tint = if (featured.unlocked) scheme.onPrimary else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text =
-                            stringResource(
-                                if (featured.unlocked) R.string.user_card_unlocked else R.string.user_card_locked,
-                            ),
-                        color = scheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = featured.title,
-                        color = scheme.onSurface,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = featured.desc,
-                        color = scheme.onSurfaceVariant,
-                        fontSize = 13.sp,
-                    )
-                    if (featured.goal > 1) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        ThinProgress(
-                            progress = (featured.current.toFloat() / featured.goal).coerceIn(0f, 1f),
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(14.dp),
-                            fill = scheme.primary,
-                            track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(88.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (f.unlocked) scheme.primary.copy(alpha = 0.16f)
+                                    else scheme.surfaceContainerHighest,
+                                ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = f.icon,
+                            contentDescription = f.title,
+                            tint =
+                                if (f.unlocked) scheme.primary
+                                else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .padding(start = 18.dp),
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    if (f.unlocked) R.string.user_card_unlocked
+                                    else R.string.user_card_locked,
+                                ),
+                            color = if (f.unlocked) scheme.primary else scheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "${featured.current} / ${featured.goal}",
-                            color = scheme.onSurfaceVariant,
-                            fontSize = 12.sp,
+                            text = f.title,
+                            color = if (f.unlocked) scheme.primary else scheme.onSurface,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = f.desc,
+                            color =
+                                if (f.unlocked) scheme.primary.copy(alpha = 0.85f)
+                                else scheme.onSurfaceVariant,
+                            fontSize = 13.sp,
                             modifier = Modifier.padding(top = 4.dp),
                         )
+                        if (!f.unlocked) {
+                            ThinProgress(
+                                progress = (f.current.toFloat() / f.goal).coerceIn(0f, 1f),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 14.dp),
+                                fill = scheme.primary,
+                                track = scheme.surfaceContainerHighest,
+                            )
+                            Text(
+                                text = "${f.current.coerceAtMost(f.goal)} / ${f.goal}",
+                                color = scheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1739,11 +1842,20 @@ private fun BadgeArchiveSheet(
                                         modifier =
                                             Modifier
                                                 .size(64.dp)
-                                                .clip(ScallopShape())
+                                                .clip(
+                                                    if (item.unlocked) ScallopShape()
+                                                    else CircleShape,
+                                                )
                                                 .background(
                                                     if (item.unlocked) scheme.primary
-                                                    else scheme.surfaceVariant,
-                                                ),
+                                                    else scheme.surfaceContainerHighest,
+                                                )
+                                                .clickable {
+                                                    focusTitle = item.title
+                                                    scope.launch {
+                                                        archiveScroll.animateScrollTo(0)
+                                                    }
+                                                },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
@@ -1755,15 +1867,17 @@ private fun BadgeArchiveSheet(
                                             modifier = Modifier.size(28.dp),
                                         )
                                     }
-                                    // Orion's rounded snake: a wavy ring travelling
-                                    // around every badge, filling with progress.
-                                    BadgeSnakeRing(
-                                        fraction =
-                                            if (item.unlocked) 1f
-                                            else item.current.toFloat() / item.goal,
-                                        modifier = Modifier.matchParentSize(),
-                                        color = scheme.primary,
-                                    )
+                                    // Orion's rule: only locked badges with
+                                    // progress wear the wavy ring.
+                                    if (!item.unlocked) {
+                                        BadgeSnakeRing(
+                                            fraction =
+                                                item.current.toFloat() / item.goal,
+                                            modifier = Modifier.matchParentSize(),
+                                            color = scheme.primary,
+                                            track = scheme.surfaceContainerHighest,
+                                        )
+                                    }
                                     Box(
                                         modifier =
                                             Modifier
@@ -1814,56 +1928,23 @@ private fun BadgeArchiveSheet(
 }
 
 /**
- * Orion's rounded snake: a wavy circle that orbits each badge forever.
- * `fraction` is how much of the circle is filled (progress), the rest is not
- * drawn — locked badges show a tiny travelling nub like Orion's 0-progress.
+ * Orion's badge ring — Material3's CircularWavyProgressIndicator, the exact
+ * API Orion's Medal uses: a wavy circle whose filled arc is the progress.
+ * Only locked badges with progress get one (Orion's rule).
  */
 @Composable
 private fun BadgeSnakeRing(
     fraction: Float,
     modifier: Modifier = Modifier,
     color: Color = Color(0xFF7B6CF6),
+    track: Color = Color(0x1FFFFFFF),
 ) {
-    val infinite = rememberInfiniteTransition(label = "ring")
-    val phase by
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing)),
-            label = "ringPhase",
-        )
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        val stroke = 2.5.dp.toPx()
-        val radius = (minOf(size.width, size.height) / 2f) - stroke
-        val f = fraction.coerceIn(0.07f, 1f)
-        val waves = 12f
-        val amp = 2.4.dp.toPx()
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val path = Path()
-        val steps = 120
-        for (i in 0..steps) {
-            val t = i / steps.toFloat()
-            val ang = (-Math.PI / 2.0) + t * f * 2.0 * Math.PI
-            val rr = radius + sin((ang * waves).toFloat() + phase) * amp
-            val x = cx + (Math.cos(ang).toFloat() * rr)
-            val y = cy + (Math.sin(ang).toFloat() * rr)
-            if (i == 0) {
-                path.moveTo(x, y)
-            } else {
-                path.lineTo(x, y)
-            }
-        }
-        drawPath(
-            path,
-            color,
-            style =
-                androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = stroke,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                ),
-        )
-    }
+    CircularWavyProgressIndicator(
+        progress = { fraction.coerceIn(0f, 1f) },
+        modifier = modifier,
+        color = color,
+        trackColor = track,
+    )
 }
 
 /**
