@@ -72,16 +72,21 @@ import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -135,6 +140,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -150,6 +156,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.datastore.preferences.core.edit
 import android.graphics.BitmapFactory
+import android.content.Intent
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import androidx.palette.graphics.Palette
@@ -430,21 +438,41 @@ fun NomaTuneProfileSection(
         }
 
     val pageMeasurer = rememberTextMeasurer()
+    val giantStyle =
+        remember {
+            TextStyle(
+                color = Color(0xFF151515),
+                fontSize = 96.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    // Mochy's giant column slides forever: one tile per ~30dp/s (their exact
+    // base speed for the single profile row), looping seamlessly.
+    val giantTilePx =
+        remember(pageMeasurer) { pageMeasurer.measure("NOMATUNE ", giantStyle).size.width }
+    val giantDurationMs =
+        ((giantTilePx / (LocalDensity.current.density * 30f)) * 1000f)
+            .toLong()
+            .coerceAtLeast(500L)
+    val giantClock = rememberInfiniteTransition(label = "giant")
+    val giantPhase by
+        giantClock.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(animation = tween(giantDurationMs, easing = LinearEasing)),
+            label = "giantPhase",
+        )
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
                 .drawWithCache {
-                    // Mochy's page: near-black, a fine dot grid (their exact
-                    // 17dp / 1.3dp recipe) and the giant brand column behind.
-                    val giantStyle =
-                        TextStyle(
-                            color = Color(0xFF151515),
-                            fontSize = 96.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
                     var word = "NOMATUNE "
-                    while (pageMeasurer.measure(word, giantStyle).size.width < size.height) {
+                    while (
+                        pageMeasurer.measure(word, giantStyle).size.width <
+                            size.height + giantTilePx
+                    ) {
                         word += "NOMATUNE "
                     }
                     val giantLayout = pageMeasurer.measure(word, giantStyle)
@@ -466,12 +494,15 @@ fun NomaTuneProfileSection(
                         drawRect(Color(0xFF0A0A0A))
                         val cx = size.width * 0.86f
                         val cy = size.height / 2f
+                        // Mochy's slide: shift one tile width then loop, so the
+                        // column drifts along its own axis forever.
+                        val slide = -giantPhase * giantTilePx
                         rotate(degrees = -90f, pivot = Offset(cx, cy)) {
                             drawText(
                                 giantLayout,
                                 topLeft =
                                     Offset(
-                                        cx - giantLayout.size.width / 2f,
+                                        cx - giantLayout.size.width / 2f + slide,
                                         cy - giantLayout.size.height / 2f,
                                     ),
                             )
@@ -486,6 +517,70 @@ fun NomaTuneProfileSection(
                     .fillMaxWidth()
                     .padding(start = 10.dp, end = 10.dp, top = 36.dp, bottom = 14.dp),
         ) {
+            val cardLayer = rememberGraphicsLayer()
+            val shareScope = rememberCoroutineScope()
+            val shareContext = LocalContext.current
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            shareScope.launch {
+                                runCatching {
+                                    val image = cardLayer.toImageBitmap()
+                                    val file =
+                                        File(shareContext.cacheDir, "nomatune_card.png")
+                                    file.outputStream().use { out ->
+                                        image
+                                            .asAndroidBitmap()
+                                            .compress(Bitmap.CompressFormat.PNG, 100, out)
+                                    }
+                                    val uri =
+                                        FileProvider.getUriForFile(
+                                            shareContext,
+                                            "${shareContext.packageName}.FileProvider",
+                                            file,
+                                        )
+                                    val send =
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "image/png"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                    shareContext.startActivity(
+                                        Intent.createChooser(send, null),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.user_card_share),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .drawWithContent {
+                                cardLayer.record { this@drawWithContent.drawContent() }
+                                drawLayer(cardLayer)
+                            },
+                ) {
             PilotCard(
                 level = level,
                 tier = tier,
@@ -501,7 +596,9 @@ fun NomaTuneProfileSection(
                 accent = songAccent,
                 avatarBitmap = avatarBitmap,
                 onPickAvatar = { avatarPicker.launch("image/*") },
-            )
+                )
+                }
+            }
 
             if (showLevelUp) {
                 var overlayShown by remember { mutableStateOf(false) }
@@ -996,12 +1093,12 @@ private fun PilotCardFront(
                     modifier =
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(accent.firstOrNull()?.darkened(0.6f) ?: Color(0xFF26262B))
+                            .background(Color.White)
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.user_card_level, level),
-                        color = Color.White,
+                        color = Color.Black,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1016,26 +1113,7 @@ private fun PilotCardFront(
                     modifier =
                         Modifier
                             .size(76.dp)
-                            .clickable(onClick = onPickAvatar)
-                            .drawBehind {
-                                val ring = Path()
-                                val cx = size.width / 2f
-                                val cy = size.height / 2f
-                                val base = size.minDimension / 2f - 5.dp.toPx()
-                                val steps = 360
-                                for (i in 0..steps) {
-                                    val a = (Math.PI * 2 * i) / steps
-                                    val r =
-                                        base +
-                                            3.5.dp.toPx() *
-                                                sin(14 * a).toFloat()
-                                    val x = (cx + r * cos(a)).toFloat()
-                                    val y = (cy + r * sin(a)).toFloat()
-                                    if (i == 0) ring.moveTo(x, y) else ring.lineTo(x, y)
-                                }
-                                ring.close()
-                                drawPath(ring, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2.dp.toPx()))
-                            },
+                            .clickable(onClick = onPickAvatar),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -1078,7 +1156,7 @@ private fun PilotCardFront(
                     )
                     Text(
                         text = stringResource(R.string.user_card_tier_xp, tier, totalXp),
-                        color = accent.firstOrNull() ?: Color(0xFF9EC1FF),
+                        color = Color.White,
                         fontSize = 15.sp,
                         maxLines = 1,
                     )
@@ -1087,18 +1165,12 @@ private fun PilotCardFront(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Stats row + Since
+            // Since (the old 1·0·0 counters are gone — nothing but white here)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "$playlistCount  ·  $albumCount  ·  $artistCount",
-                    color = Color(0xFF9A9AA5),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = stringResource(R.string.user_card_since),
-                    color = accent.firstOrNull() ?: Color(0xFFD7B56D),
+                    color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
