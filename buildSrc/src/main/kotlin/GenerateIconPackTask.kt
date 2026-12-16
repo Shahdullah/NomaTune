@@ -47,7 +47,7 @@ abstract class GenerateIconPackTask : DefaultTask() {
 
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val vectorDirectory: DirectoryProperty
+    abstract val pngDirectory: DirectoryProperty
 
     @get:Input
     abstract val applicationId: Property<String>
@@ -108,19 +108,24 @@ abstract class GenerateIconPackTask : DefaultTask() {
                 val resolved = resolveSource(source)
                 val sourceFile = resolved.file
                 val drawableName = "icon_pack_$hash"
-                val extension = if (resolved.kind == SourceKind.Xml) "xml" else "png"
-                val targetFile = File(resourcesDirectory, "drawable-nodpi/$drawableName.$extension")
+                val targetFile = File(resourcesDirectory, "drawable-nodpi/$drawableName.png")
                 targetFile.parentFile.mkdirs()
 
                 val hasIntegratedBackground: Boolean
                 val backgroundColor: String
                 when (resolved.kind) {
-                    SourceKind.Xml -> {
-                        validateVectorSource(sourceFile, id)
-                        sourceFile.copyTo(targetFile, overwrite = true)
+                    SourceKind.Png -> {
+                        if (backgroundMode.equals(TransparentBackgroundMode, ignoreCase = true)) {
+                            throw GradleException(
+                                "IconPack BackgroundMode \"$backgroundMode\" for Id \"$id\" " +
+                                    "is not supported for PNG sources.",
+                            )
+                        }
+                        rasterizePng(sourceFile, targetFile)
                         hasIntegratedBackground = true
                         backgroundColor =
                             resolveConfiguredBackground(configuredBackgroundColor, id)
+                                ?: targetFile.readOpaqueCornerColor()
                                 ?: DefaultRasterBackgroundFallback
                     }
 
@@ -208,52 +213,20 @@ abstract class GenerateIconPackTask : DefaultTask() {
         }
         val kind =
             when {
-                source.endsWith(".xml", ignoreCase = true) -> SourceKind.Xml
                 source.endsWith(".svg", ignoreCase = true) -> SourceKind.Svg
+                source.endsWith(".png", ignoreCase = true) -> SourceKind.Png
                 else ->
                     throw GradleException(
-                        "IconPack Source \"$source\" must be an .xml or .svg basename.",
+                        "IconPack Source \"$source\" must be an .svg or .png basename.",
                     )
             }
         val root =
-            (if (kind == SourceKind.Svg) svgDirectory else vectorDirectory).get().asFile.canonicalFile
+            (if (kind == SourceKind.Svg) svgDirectory else pngDirectory).get().asFile.canonicalFile
         val sourceFile = File(root, source).canonicalFile
         if (sourceFile.parentFile != root || !sourceFile.isFile) {
             throw GradleException("IconPack Source \"$source\" is missing from ${root.path}.")
         }
         return ResolvedSource(sourceFile, kind)
-    }
-
-    /** Vectors are authored in code (IconPack/generate_vectors.py) — must be real Android vectors. */
-    private fun validateVectorSource(
-        sourceFile: File,
-        id: String,
-    ) {
-        val document =
-            try {
-                val factory = DocumentBuilderFactory.newInstance()
-                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                factory.isNamespaceAware = true
-                factory.newDocumentBuilder().parse(sourceFile)
-            } catch (error: Exception) {
-                throw GradleException(
-                    "Unable to parse IconPack vector Source \"${sourceFile.name}\" for Id \"$id\".",
-                    error,
-                )
-            }
-        val root = document.documentElement
-        if (root?.tagName != "vector") {
-            throw GradleException(
-                "IconPack Source \"${sourceFile.name}\" for Id \"$id\" must be an Android <vector> drawable.",
-            )
-        }
-        if (!root.hasAttributeNS(AndroidNamespace, "viewportWidth") ||
-            !root.hasAttributeNS(AndroidNamespace, "viewportHeight")
-        ) {
-            throw GradleException(
-                "IconPack vector Source \"${sourceFile.name}\" must declare android:viewportWidth and android:viewportHeight.",
-            )
-        }
     }
 
     private fun resolveConfiguredBackground(
@@ -729,8 +702,8 @@ ${aliases.prependIndent("        ")}
     )
 
     private enum class SourceKind {
-        Xml,
         Svg,
+        Png,
     }
 
     private data class ViewBox(

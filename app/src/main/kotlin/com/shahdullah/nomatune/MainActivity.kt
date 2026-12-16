@@ -852,7 +852,14 @@ class MainActivity : ComponentActivity() {
                 darkTheme = useDarkTheme,
                 pureBlack = pureBlack,
                 themeColor = themeColor,
-                seedPalette = if (!enableDynamicTheme) customThemeSeedPalette else null,
+                // Dynamic theme ON: follow the song's seed (written by MusicService) when one
+                // exists, else the wallpaper. OFF: the manually picked seed.
+                seedPalette =
+                    if (enableDynamicTheme) {
+                        if (customThemeColorValue.startsWith("seedPalette:")) customThemeSeedPalette else null
+                    } else {
+                        customThemeSeedPalette
+                    },
                 disableAnimations = disableAnimations,
                 fontPreference = fontPreference,
                 customFontUri = customFontUri,

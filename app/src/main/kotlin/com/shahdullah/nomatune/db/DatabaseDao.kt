@@ -598,8 +598,13 @@ interface DatabaseDao {
     @Query("SELECT sum(count) from playCount WHERE song = :songId")
     fun getLifetimePlayCount(songId: String?): Flow<Int>
 
-    @Query("SELECT COALESCE(SUM(count), 0) from playCount")
+    /** Total songs played — one `event` row per play (same source the stats screen counts). */
+    @Query("SELECT COUNT(1) FROM event")
     fun getTotalPlays(): Flow<Int>
+
+    /** Songs played since a timestamp (used by the Pilot card's monthly recap). */
+    @Query("SELECT COUNT(1) FROM event WHERE timestamp >= :fromTimestamp")
+    fun getPlaysSince(fromTimestamp: Long): Flow<Int>
 
     @Query("SELECT sum(count) from playCount WHERE song = :songId AND year = :year")
     fun getPlayCountByYear(

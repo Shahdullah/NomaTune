@@ -46,6 +46,16 @@ class AccountViewModel
     val totalPlays =
         database.getTotalPlays()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Songs played since the1st of the current month — shown on the card's recap side. */
+    val playsThisMonth =
+        database.getPlaysSince(
+            java.time.LocalDate.now()
+                .withDayOfMonth(1)
+                .atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli(),
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     
     // Selected content type for chips
     val selectedContentType = MutableStateFlow(AccountContentType.PLAYLISTS)

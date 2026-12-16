@@ -247,6 +247,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.palette.graphics.Palette
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.shahdullah.nomatune.constants.CustomThemeColorKey
+import com.shahdullah.nomatune.constants.DynamicThemeKey
+import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
+import com.shahdullah.nomatune.ui.theme.ThemeSeedPalette
+import com.shahdullah.nomatune.ui.theme.ThemeSeedPaletteCodec
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -1053,6 +1063,54 @@ class MusicService :
                 }
             }
         }
+
+        // Dynamic theme: seed the Material3 palette from the playing song's artwork so the
+        // WHOLE app (settings buttons, icons, the Pilot card, the stat tiles) tints with the
+        // music — the "colors follow the song" behavior. Only while Dynamic theme is enabled.
+        currentMediaMetadata
+            .distinctUntilChangedBy { it?.id }
+            .collectLatest(ioScope) { metadata ->
+                val thumbUrl = metadata?.thumbnailUrl
+                if (metadata == null || thumbUrl.isNullOrBlank()) return@collectLatest
+                val prefs = dataStore.data.first()
+                if (prefs[DynamicThemeKey] != true) return@collectLatest
+                val colors =
+                    runCatching {
+                        val request =
+                            ImageRequest.Builder(this@MusicService)
+                                .data(thumbUrl)
+                                .size(
+                                    PlayerColorExtractor.Config.IMAGE_SIZE,
+                                    PlayerColorExtractor.Config.IMAGE_SIZE,
+                                )
+                                .allowHardware(false)
+                                .build()
+                        val result = withContext(Dispatchers.IO) { imageLoader.execute(request) }
+                        val bitmap = result.image?.toBitmap() ?: return@runCatching emptyList()
+                        val palette =
+                            withContext(Dispatchers.Default) {
+                                Palette.from(bitmap)
+                                    .maximumColorCount(PlayerColorExtractor.Config.MAX_COLOR_COUNT)
+                                    .resizeBitmapArea(PlayerColorExtractor.Config.BITMAP_AREA)
+                                    .generate()
+                            }
+                        PlayerColorExtractor.extractGradientColors(
+                            palette = palette,
+                            fallbackColor = android.graphics.Color.DKGRAY,
+                        )
+                    }.getOrDefault(emptyList())
+                if (colors.isEmpty()) return@collectLatest
+                val seed =
+                    ThemeSeedPalette(
+                        primary = colors[0],
+                        secondary = colors.getOrElse(1) { colors[0] },
+                        tertiary = colors.getOrElse(2) { colors[0] },
+                        neutral = colors.getOrElse(3) { colors[0] },
+                    )
+                dataStore.edit { settings ->
+                    settings[CustomThemeColorKey] = ThemeSeedPaletteCodec.encodeForPreference(seed, "Song")
+                }
+            }
 
         dataStore.data
             .map { it[SkipSilenceKey] ?: false }

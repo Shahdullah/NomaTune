@@ -1251,7 +1251,7 @@
     <string name="tier_silver">Silver</string>
     <string name="tier_gold">Gold</string>
     <string name="tier_platinum">Platinum</string>
-    <string name="user_card_hint">Tilt or drag the card · tap it to flip</string>
+    <string name="user_card_hint">Tap avatar or name to edit · drag or tap the card to flip</string>
     <string name="user_card_playlists">Playlists</string>
     <string name="user_card_albums">Albums</string>
     <string name="user_card_xp_earned">XP earned</string>
@@ -1265,4 +1265,20 @@
     <string name="user_card_level_up">LEVEL UP</string>
     <string name="user_card_songs_played">%1$d songs played</string>
     <string name="user_card_songs_to_next">%1$d songs to LV %2$d</string>
+    <string name="user_card_recap">Listening recap</string>
+    <string name="user_card_this_month">this month</string>
+    <string name="user_card_unlocked">Unlocked</string>
+    <string name="user_card_locked">Locked</string>
+    <string name="badge_first_name">First Song</string>
+    <string name="badge_first_desc">Play your very first song</string>
+    <string name="badge_ten_name">Ten Club</string>
+    <string name="badge_ten_desc">Listen to 10 songs</string>
+    <string name="badge_fifty_name">Half Century</string>
+    <string name="badge_fifty_desc">Listen to 50 songs</string>
+    <string name="badge_hundred_name">Century Club</string>
+    <string name="badge_hundred_desc">Listen to 100 songs</string>
+    <string name="badge_silver_name">Silver Ears</string>
+    <string name="badge_silver_desc">Reach level 10</string>
+    <string name="badge_gold_name">Golden Ears</string>
+    <string name="badge_gold_desc">Reach level 30</string>
 </resources>
