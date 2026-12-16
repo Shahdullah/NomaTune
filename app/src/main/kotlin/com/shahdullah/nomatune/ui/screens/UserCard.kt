@@ -105,6 +105,7 @@ import com.shahdullah.nomatune.constants.LastLevelKey
 import com.shahdullah.nomatune.constants.UserAvatarKey
 import com.shahdullah.nomatune.constants.UserNameKey
 import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
 import com.shahdullah.nomatune.utils.dataStore
 import kotlinx.coroutines.Dispatchers
