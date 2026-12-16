@@ -20,6 +20,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -529,6 +530,7 @@ fun NomaTuneProfileSection(
                         .height(30.dp)
                         .padding(top = 8.dp),
                 fill = songAccent.firstOrNull() ?: scheme.primary,
+                track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
             Row(
                 modifier = Modifier.padding(top = 6.dp),
@@ -1067,6 +1069,7 @@ private fun PilotCardBack(
                         .fillMaxWidth()
                         .height(30.dp),
                 fill = accent.firstOrNull() ?: scheme.primary,
+                track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
             Text(
                 text =
@@ -1140,44 +1143,63 @@ private fun StatTile(
 /* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
 
 @Composable
+/**
+ * Snake-style progress: the whole bar IS one wave that slithers (its phase animates
+ * forever), filled part in the accent color, remainder fading into [track]. No straight
+ * under-line — the moving wave is the bar.
+ */
+@Composable
 private fun WavyProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     fill: Color = Color(0xFF4F5BD5),
+    track: Color = Color(0x33000000),
 ) {
+    val infinite = rememberInfiniteTransition(label = "wavy")
+    val phase by
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+            label = "wavePhase",
+        )
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val stroke = 6.dp.toPx()
         val midY = size.height / 2f
         val amplitude = (size.height / 2f) - stroke
         val waves = 9f
-        val totalWavesWidth = size.width
         val clamped = progress.coerceIn(0f, 1f)
-        val endX = totalWavesWidth * clamped
+        val endX = size.width * clamped
+        val step = 2.dp.toPx()
 
-        val path = Path()
-        var x = 0f
-        var first = true
-        while (x <= endX) {
-            val phase = (x / totalWavesWidth) * waves * 2f * Math.PI.toFloat()
-            val y = midY - sin(phase) * amplitude * 0.85f
-            if (first) {
-                path.moveTo(x, y)
-                first = false
-            } else {
-                path.lineTo(x, y)
+        fun wavePath(from: Float, to: Float): Path {
+            val p = Path()
+            var x = from
+            var first = true
+            while (x <= to) {
+                val angle = phase + (x / size.width) * waves * 2f * Math.PI.toFloat()
+                val y = midY - sin(angle) * amplitude * 0.85f
+                if (first) {
+                    p.moveTo(x, y)
+                    first = false
+                } else {
+                    p.lineTo(x, y)
+                }
+                x += step
             }
-            x += 2.dp.toPx()
+            return p
         }
-        // Base track
-        val track = Path()
-        track.moveTo(0f, midY)
-        track.lineTo(size.width, midY)
-        drawPath(track, Color(0xFFDDD9EE), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-        drawPath(path, fill, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-        // End dot
+
+        val style =
+            androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        if (endX > step) drawPath(wavePath(0f, endX), fill, style = style)
+        if (endX < size.width - step) drawPath(wavePath(endX, size.width), track, style = style)
         if (clamped > 0.02f) {
-            val phase = (endX / totalWavesWidth) * waves * 2f * Math.PI.toFloat()
-            val endY = midY - sin(phase) * amplitude * 0.85f
+            val angle = phase + clamped * waves * 2f * Math.PI.toFloat()
+            val endY = midY - sin(angle) * amplitude * 0.85f
             drawCircle(fill, radius = stroke * 0.9f, center = Offset(endX, endY))
         }
     }
@@ -1246,8 +1268,8 @@ private fun NameDialog(
 }
 
 /**
- * Badges sheet opened by the card's "→" button: every listening badge with its
- * unlock state (earned by playing songs / reaching levels).
+ * Badges sheet opened by the card's "→" button — Orion-style Material3 card grid:
+ * every listening badge as a tonal card with its unlock state.
  */
 @Composable
 private fun BadgeDialog(
@@ -1257,74 +1279,138 @@ private fun BadgeDialog(
     val scheme = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            shape = RoundedCornerShape(28.dp),
             color = scheme.surface,
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = stringResource(R.string.user_card_badges),
-                    color = scheme.onSurface,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                badgeDefs.forEach { (title, desc, unlocked) ->
-                    Row(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.user_card_badges),
+                        color = scheme.onSurface,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val unlockedCount = badgeDefs.count { it.third }
+                    Box(
                         modifier =
                             Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                                .clip(RoundedCornerShape(50))
+                                .background(scheme.secondaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(44.dp)
-                                    .clip(ScallopShape())
-                                    .background(
-                                        if (unlocked) scheme.primaryContainer else scheme.surfaceVariant,
-                                    ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "々",
-                                color =
-                                    if (unlocked) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                color = if (unlocked) scheme.onSurface else scheme.onSurfaceVariant,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = desc,
-                                color = scheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
                         Text(
                             text =
                                 stringResource(
-                                    if (unlocked) R.string.user_card_unlocked else R.string.user_card_locked,
+                                    R.string.user_card_badges_count,
+                                    unlockedCount,
+                                    badgeDefs.size,
                                 ),
-                            color = if (unlocked) scheme.primary else scheme.onSurfaceVariant,
+                            color = scheme.onSecondaryContainer,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                badgeDefs.chunked(2).forEach { rowDefs ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowDefs.forEach { (title, desc, unlocked) ->
+                            BadgeCard(
+                                title = title,
+                                desc = desc,
+                                unlocked = unlocked,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (rowDefs.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                    Text(stringResource(android.R.string.cancel), color = scheme.onSurface)
+                    Text(stringResource(R.string.user_card_close), color = scheme.primary)
                 }
             }
         }
+    }
+}
+
+/** One badge as a rounded tonal Material3 card (Orion quest-card style). */
+@Composable
+private fun BadgeCard(
+    title: String,
+    desc: String,
+    unlocked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(if (unlocked) scheme.primaryContainer else scheme.surfaceVariant)
+                .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(42.dp)
+                        .clip(ScallopShape())
+                        .background(if (unlocked) scheme.primary else scheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "々",
+                    color = if (unlocked) scheme.onPrimary else scheme.onSurfaceVariant,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (unlocked) scheme.onPrimaryContainer.copy(alpha = 0.12f)
+                            else scheme.onSurfaceVariant.copy(alpha = 0.12f),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            if (unlocked) R.string.user_card_unlocked else R.string.user_card_locked,
+                        ),
+                    color = if (unlocked) scheme.primary else scheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = title,
+            color = if (unlocked) scheme.onPrimaryContainer else scheme.onSurface,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = desc,
+            color =
+                if (unlocked) scheme.onPrimaryContainer.copy(alpha = 0.75f)
+                else scheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            maxLines = 2,
+        )
     }
 }

@@ -317,7 +317,8 @@ dependencies {
     implementation(libs.squigglyslider)
 
     implementation(libs.room.runtime)
-    implementation(libs.kuromoji.ipadic)
+    // kuromoji-ipadic (Japanese dictionary, ~13 MB in the APK) removed for size:
+    // LyricsUtils.romanizeJapanese now romanizes kana directly without the tokenizer.
     ksp(libs.room.compiler)
     implementation(libs.room.ktx)
 

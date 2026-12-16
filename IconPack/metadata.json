@@ -63,7 +63,7 @@
     "Id": "sakura-moon",
     "Name": "Sakura Moon",
     "Author": "Shahdullah",
-    "Source": "sakura-moon.png",
+    "Source": "sakura-moon.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -72,7 +72,7 @@
     "Id": "rose-night",
     "Name": "Rose Night",
     "Author": "Shahdullah",
-    "Source": "rose-night.png",
+    "Source": "rose-night.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -81,7 +81,7 @@
     "Id": "mountain-lake",
     "Name": "Mountain Lake",
     "Author": "Shahdullah",
-    "Source": "mountain-lake.png",
+    "Source": "mountain-lake.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -90,7 +90,7 @@
     "Id": "starry-night",
     "Name": "Starry Night",
     "Author": "Shahdullah",
-    "Source": "starry-night.png",
+    "Source": "starry-night.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -99,7 +99,7 @@
     "Id": "sumi-ink",
     "Name": "Sumi Ink",
     "Author": "Shahdullah",
-    "Source": "sumi-ink.png",
+    "Source": "sumi-ink.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -108,7 +108,7 @@
     "Id": "forest-frost",
     "Name": "Forest Frost",
     "Author": "Shahdullah",
-    "Source": "forest-frost.png",
+    "Source": "forest-frost.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -117,7 +117,7 @@
     "Id": "daisy-gold",
     "Name": "Daisy Gold",
     "Author": "Shahdullah",
-    "Source": "daisy-gold.png",
+    "Source": "daisy-gold.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -126,7 +126,7 @@
     "Id": "ocean-deep",
     "Name": "Ocean Deep",
     "Author": "Shahdullah",
-    "Source": "ocean-deep.png",
+    "Source": "ocean-deep.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -135,7 +135,7 @@
     "Id": "pagoda-dusk",
     "Name": "Pagoda Dusk",
     "Author": "Shahdullah",
-    "Source": "pagoda-dusk.png",
+    "Source": "pagoda-dusk.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -144,7 +144,7 @@
     "Id": "pagoda-purple",
     "Name": "Pagoda Purple",
     "Author": "Shahdullah",
-    "Source": "pagoda-purple.png",
+    "Source": "pagoda-purple.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -153,7 +153,7 @@
     "Id": "outlaw",
     "Name": "Outlaw",
     "Author": "Shahdullah",
-    "Source": "western-skull.png",
+    "Source": "western-skull.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -162,7 +162,7 @@
     "Id": "sheriff",
     "Name": "Sheriff",
     "Author": "Shahdullah",
-    "Source": "western-badge.png",
+    "Source": "western-badge.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -171,7 +171,7 @@
     "Id": "drifter",
     "Name": "Drifter",
     "Author": "Shahdullah",
-    "Source": "western-ride.png",
+    "Source": "western-ride.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -180,7 +180,7 @@
     "Id": "mustang",
     "Name": "Mustang",
     "Author": "Shahdullah",
-    "Source": "car-mustang.png",
+    "Source": "car-mustang.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -189,7 +189,7 @@
     "Id": "chiron",
     "Name": "Chiron",
     "Author": "Shahdullah",
-    "Source": "car-chiron.png",
+    "Source": "car-chiron.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"
@@ -198,7 +198,7 @@
     "Id": "aventador",
     "Name": "Aventador",
     "Author": "Shahdullah",
-    "Source": "car-aventador.png",
+    "Source": "car-aventador.svg",
     "Link": "https://github.com/Shahdullah/NomaTune",
     "GitHubAuthorUrl": "https://github.com/Shahdullah",
     "BackgroundMode": "integrated"

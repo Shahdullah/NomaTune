@@ -14,7 +14,6 @@ package com.shahdullah.nomatune.lyrics
 
 import android.icu.text.Transliterator
 import android.text.format.DateUtils
-import com.atilika.kuromoji.ipadic.Tokenizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.shahdullah.nomatune.betterlyrics.TTMLParser
@@ -138,11 +137,6 @@ object LyricsUtils {
             "ᇂᄀ" to "k",
         )
     )
-
-    // Lazy initialized Tokenizer
-    private val kuromojiTokenizer: Tokenizer by lazy {
-        Tokenizer()
-    }
 
     fun isTtml(lyrics: String): Boolean {
         val trimmed = lyrics.trim()
@@ -365,31 +359,46 @@ object LyricsUtils {
     }
 
     /**
-     * Romanizes Japanese text using Kuromoji Tokenizer and the optimized katakanaToRomaji function.
+     * Romanizes Japanese text WITHOUT the Kuromoji dictionary (removed to shrink the APK
+     * by ~13 MB): kana runs are converted through [katakanaToRomaji], kanji and latin
+     * pass through unchanged. Japanese search still matches kana and surface forms.
      * Runs on Dispatchers.Default for CPU-intensive work.
-     * Expected impact: Faster tokenization due to reused Tokenizer instance and faster
-     * per-token romanization.
      */
     suspend fun romanizeJapanese(text: String): String = withContext(Dispatchers.Default) {
-        // Use the lazily initialized tokenizer
-        val tokens = kuromojiTokenizer.tokenize(text)
-
-        val romanizedTokens = tokens.mapIndexed { index, token ->
-            val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
-                token.surface
+        val out = StringBuilder(text.length)
+        var i = 0
+        val n = text.length
+        while (i < n) {
+            val ch = text[i]
+            if (ch.isKana()) {
+                val start = i
+                while (i < n && text[i].isKana()) i++
+                val run = text.substring(start, i)
+                val katakana = hiraganaToKatakana(run)
+                // next character after the run helps sokuon (ッ) gemination
+                val nextChar = text.getOrNull(i)?.toString()
+                out.append(katakanaToRomaji(katakana, nextChar))
             } else {
-                token.reading
+                out.append(ch)
+                i++
             }
-
-            // Pass the next token's reading for sokuon handling if applicable
-            val nextTokenReading = if (index + 1 < tokens.size) {
-                tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
-            } else {
-                null
-            }
-            katakanaToRomaji(currentReading, nextTokenReading)
         }
-        romanizedTokens.joinToString(" ")
+        out.toString()
+    }
+
+    /** Hiragana → Katakana (offset of the Unicode blocks); other characters unchanged. */
+    private fun hiraganaToKatakana(input: String): String =
+        buildString(input.length) {
+            for (c in input) {
+                val code = c.code
+                append(if (code in 0x3041..0x3096) (code + 0x60).toChar() else c)
+            }
+        }
+
+    /** Hiragana (3041–309F), prolonged mark (30FC) or Katakana (30A0–30FF). */
+    private fun Char.isKana(): Boolean {
+        val c = code
+        return c in 0x3041..0x309F || c in 0x30A0..0x30FF
     }
 
     /**

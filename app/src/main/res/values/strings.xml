@@ -1269,6 +1269,7 @@
     <string name="user_card_this_month">this month</string>
     <string name="user_card_unlocked">Unlocked</string>
     <string name="user_card_locked">Locked</string>
+    <string name="user_card_close">Close</string>
     <string name="badge_first_name">First Song</string>
     <string name="badge_first_desc">Play your very first song</string>
     <string name="badge_ten_name">Ten Club</string>
