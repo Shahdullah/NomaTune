@@ -121,9 +121,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
@@ -2046,9 +2048,19 @@ private fun CropProfilePhoto(
                     .getOrNull()
             }
     }
-    var scale by remember(uri) { mutableStateOf(1f) }
-    var tx by remember(uri) { mutableStateOf(0f) }
-    var ty by remember(uri) { mutableStateOf(0f) }
+    // Mochy's cropper: the photo stays fixed, the CIRCLE grows, shrinks and
+    // moves. Same clamps, same start size as their PhotoCropperOverlay.
+    val insetPx = with(LocalDensity.current) { 20.dp.toPx() }
+    var contW by remember(uri) { mutableStateOf(0f) }
+    var contH by remember(uri) { mutableStateOf(0f) }
+    var cropCenter by remember(uri) { mutableStateOf(Offset.Zero) }
+    var cropRadius by remember(uri) { mutableStateOf(0f) }
+    LaunchedEffect(contW, contH) {
+        if (contW > 0f && cropRadius == 0f) {
+            cropCenter = Offset(contW / 2f, contH / 2f)
+            cropRadius = (minOf(contW, contH) / 2f - insetPx).coerceAtLeast(100f) * 0.92f
+        }
+    }
 
     Dialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -2059,7 +2071,29 @@ private fun CropProfilePhoto(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black),
+                    .background(Color.Black)
+                    .onSizeChanged {
+                        contW = it.width.toFloat()
+                        contH = it.height.toFloat()
+                    }
+                    .pointerInput(full) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            if (contW < 1f) return@detectTransformGestures
+                            val maxRadius =
+                                minOf(contW / 2f - insetPx, contH / 2f - insetPx)
+                                    .coerceAtLeast(100f)
+                            val newRadius = (cropRadius * zoom).coerceIn(100f, maxRadius)
+                            val newCenter = cropCenter + pan
+                            fun clamp(value: Float, extent: Float): Float {
+                                val lo = insetPx + newRadius
+                                val hi = extent - insetPx - newRadius
+                                return if (lo >= hi) extent / 2f else value.coerceIn(lo, hi)
+                            }
+                            cropCenter =
+                                Offset(clamp(newCenter.x, contW), clamp(newCenter.y, contH))
+                            cropRadius = newRadius
+                        }
+                    },
         ) {
             val image = full
             if (image == null) {
@@ -2068,51 +2102,33 @@ private fun CropProfilePhoto(
                     color = Color.White,
                 )
             } else {
-                var scrW by remember(uri) { mutableStateOf(0f) }
-                var scrH by remember(uri) { mutableStateOf(0f) }
+                // The photo never moves — Mochy fits it once, inset and rounded.
                 Image(
                     bitmap = image.asImageBitmap(),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .onSizeChanged {
-                                scrW = it.width.toFloat()
-                                scrH = it.height.toFloat()
-                            }
-                            .pointerInput(image) {
-                                detectTransformGestures { _, pan, zoom, _ ->
-                                    scale = (scale * zoom).coerceIn(1f, 5f)
-                                    tx += pan.x
-                                    ty += pan.y
-                                }
-                            }
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = tx
-                                translationY = ty
-                            },
+                            .padding(20.dp)
+                            .clip(RoundedCornerShape(28.dp)),
                 )
-                // Dim everything outside the circle, bright guide ring on top.
-                val rPx = minOf(scrW, scrH) * 0.39f
-                androidx.compose.foundation.Canvas(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
-                ) {
-                    if (rPx > 1f) {
-                        drawRect(Color.Black.copy(alpha = 0.55f))
-                        drawCircle(
-                            color = Color.Transparent,
-                            radius = rPx,
-                            blendMode = BlendMode.Clear,
+                // Mochy's scrim: 70% black outside the circle, white ring on top.
+                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (cropRadius > 1f) {
+                        drawPath(
+                            path =
+                                Path().apply {
+                                    addRect(Rect(0f, 0f, size.width, size.height))
+                                    addOval(Rect(cropCenter, cropRadius))
+                                    fillType = PathFillType.EvenOdd
+                                },
+                            color = Color.Black.copy(alpha = 0.7f),
                         )
                         drawCircle(
                             color = Color.White,
-                            radius = rPx,
+                            radius = cropRadius,
+                            center = cropCenter,
                             style =
                                 androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
                         )
@@ -2150,41 +2166,38 @@ private fun CropProfilePhoto(
                     }
                     Button(
                         onClick = {
-                            if (scrW < 1f || saving) return@Button
+                            if (contW < 1f || cropRadius < 1f || saving) return@Button
                             saving = true
                             scope.launch(Dispatchers.IO) {
                                 val result =
                                     runCatching {
-                                        val k = maxOf(scrW / image.width, scrH / image.height)
-                                        val dw = image.width * k
-                                        val dh = image.height * k
-                                        val left = (scrW - dw) / 2f
-                                        val top = (scrH - dh) / 2f
-                                        val cx = scrW / 2f
-                                        val cy = scrH / 2f
-                                        fun imgX(sx: Float) =
-                                            ((cx + (sx - cx - tx) / scale) - left) / k
-                                        fun imgY(sy: Float) =
-                                            ((cy + (sy - cy - ty) / scale) - top) / k
-                                        var side = (2f * rPx) / (scale * k)
-                                        side = minOf(side, image.width.toFloat())
-                                        side = minOf(side, image.height.toFloat())
-                                        val x0 =
-                                            imgX(cx - rPx)
-                                                .coerceIn(0f, image.width - side)
-                                                .toInt()
-                                        val y0 =
-                                            imgY(cy - rPx)
-                                                .coerceIn(0f, image.height - side)
-                                                .toInt()
+                                        // Mochy's exact save math: circle →
+                                        // normalized bitmap coords → square.
+                                        val availW = contW - insetPx * 2f
+                                        val availH = contH - insetPx * 2f
+                                        val k =
+                                            minOf(availW / image.width, availH / image.height)
+                                        val scaledW = image.width * k
+                                        val scaledH = image.height * k
+                                        val offsetX = insetPx + (availW - scaledW) / 2f
+                                        val offsetY = insetPx + (availH - scaledH) / 2f
+                                        val ncx = (cropCenter.x - offsetX) / k
+                                        val ncy = (cropCenter.y - offsetY) / k
+                                        val nr = cropRadius / k
+                                        val left =
+                                            (ncx - nr).toInt()
+                                                .coerceIn(0, (image.width - 1).coerceAtLeast(0))
+                                        val top =
+                                            (ncy - nr).toInt()
+                                                .coerceIn(0, (image.height - 1).coerceAtLeast(0))
+                                        val side =
+                                            minOf(
+                                                (nr * 2).toInt(),
+                                                image.width - left,
+                                                image.height - top,
+                                            ).coerceAtLeast(1)
                                         val crop =
-                                            Bitmap.createBitmap(
-                                                image,
-                                                x0,
-                                                y0,
-                                                side.toInt().coerceAtLeast(1),
-                                                side.toInt().coerceAtLeast(1),
-                                            )
+                                            Bitmap.createBitmap(image, left, top, side, side)
                                         val file = File(context.filesDir, "user_avatar.img")
                                         FileOutputStream(file).use { out ->
                                             crop.compress(Bitmap.CompressFormat.JPEG, 90, out)
