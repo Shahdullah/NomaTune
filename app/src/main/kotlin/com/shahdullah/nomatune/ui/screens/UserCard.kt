@@ -484,7 +484,7 @@ fun NomaTuneProfileSection(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, top = 36.dp, bottom = 14.dp),
+                    .padding(start = 10.dp, end = 10.dp, top = 36.dp, bottom = 14.dp),
         ) {
             PilotCard(
                 level = level,
