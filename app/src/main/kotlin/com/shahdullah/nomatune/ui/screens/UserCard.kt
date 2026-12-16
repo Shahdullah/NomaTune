@@ -1107,44 +1107,39 @@ private fun PilotCardFront(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Avatar with squiggle ring + name block
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // Mochy's card photo: 84 of their 332-unit card — medium, not
+                // a tiny dot. Same proportion, photo fills the whole circle.
                 Box(
                     modifier =
                         Modifier
-                            .size(76.dp)
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1A1A1E))
                             .clickable(onClick = onPickAvatar),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(58.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1A1A1E)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (avatarBitmap != null) {
-                            Image(
-                                bitmap = avatarBitmap,
-                                contentDescription = stringResource(R.string.user_card_name),
-                                modifier =
-                                    Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape),
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(R.drawable.nt_user_avatar),
-                                contentDescription = stringResource(R.string.user_card_name),
-                                modifier =
-                                    Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape),
-                            )
-                        }
+                    if (avatarBitmap != null) {
+                        Image(
+                            bitmap = avatarBitmap,
+                            contentDescription = stringResource(R.string.user_card_name),
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(R.drawable.nt_user_avatar),
+                            contentDescription = stringResource(R.string.user_card_name),
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.width(16.dp))
@@ -1165,7 +1160,7 @@ private fun PilotCardFront(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Since (the old 1·0·0 counters are gone — nothing but white here)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2055,10 +2050,23 @@ private fun CropProfilePhoto(
     var contH by remember(uri) { mutableStateOf(0f) }
     var cropCenter by remember(uri) { mutableStateOf(Offset.Zero) }
     var cropRadius by remember(uri) { mutableStateOf(0f) }
-    LaunchedEffect(contW, contH) {
+    // Half-diagonal of the photo as displayed — the circle must be able to
+    // grow at least this big so the WHOLE picture (full face) can be kept.
+    var photoNeed by remember(uri) { mutableStateOf(0f) }
+    LaunchedEffect(contW, contH, full) {
+        val img = full
         if (contW > 0f && cropRadius == 0f) {
             cropCenter = Offset(contW / 2f, contH / 2f)
             cropRadius = (minOf(contW, contH) / 2f - insetPx).coerceAtLeast(100f) * 0.92f
+        }
+        if (img != null && contW > 0f && img.width > 0) {
+            val availW = contW - insetPx * 2f
+            val availH = contH - insetPx * 2f
+            val k = minOf(availW / img.width, availH / img.height)
+            val pw = img.width * k
+            val ph = img.height * k
+            photoNeed =
+                Math.sqrt((pw * pw + ph * ph).toDouble()).toFloat() / 2f
         }
     }
 
@@ -2079,9 +2087,15 @@ private fun CropProfilePhoto(
                     .pointerInput(full) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             if (contW < 1f) return@detectTransformGestures
+                            // At least Mochy's container cap, but never smaller
+                            // than the photo's own half-diagonal — pinch all the
+                            // way out and the full picture fits inside the circle.
                             val maxRadius =
-                                minOf(contW / 2f - insetPx, contH / 2f - insetPx)
-                                    .coerceAtLeast(100f)
+                                maxOf(
+                                    minOf(contW / 2f - insetPx, contH / 2f - insetPx)
+                                        .coerceAtLeast(100f),
+                                    photoNeed,
+                                )
                             val newRadius = (cropRadius * zoom).coerceIn(100f, maxRadius)
                             val newCenter = cropCenter + pan
                             fun clamp(value: Float, extent: Float): Float {
