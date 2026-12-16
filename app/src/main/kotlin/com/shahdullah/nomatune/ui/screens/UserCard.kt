@@ -54,8 +54,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Filter9Plus
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -138,9 +153,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 
 /* ── Orion-style palette ─────────────────────────────────────────────── */
 private val InkDark = Color(0xFF211E33)
@@ -177,6 +190,7 @@ private data class BadgeItem(
     val unlocked: Boolean,
     val current: Int,
     val goal: Int,
+    val icon: ImageVector,
 )
 
 /** N-lobed scalloped "flower" shape used for badges, like Orion's. */
@@ -262,33 +276,38 @@ fun NomaTuneProfileSection(
         }
     // Listening badges — unlock by playing songs and leveling up, grouped like
     // Orion's badge archive. (title, desc, unlocked, current, goal).
-    fun badge(title: String, desc: String, goal: Int, current: Int) =
-        BadgeItem(title, desc, current >= goal, current, goal)
+    fun badge(
+        title: String,
+        desc: String,
+        goal: Int,
+        current: Int,
+        icon: ImageVector,
+    ) = BadgeItem(title, desc, current >= goal, current, goal, icon)
     val badgeGroups: List<Pair<String, List<BadgeItem>>> =
         listOf(
             stringResource(R.string.badge_group_first) to
                 listOf(
-                    badge(stringResource(R.string.badge_first_name), stringResource(R.string.badge_first_desc), 1, totalPlays),
-                    badge(stringResource(R.string.badge_warm_name), stringResource(R.string.badge_warm_desc), 5, totalPlays),
-                    badge(stringResource(R.string.badge_ten_name), stringResource(R.string.badge_ten_desc), 10, totalPlays),
+                    badge(stringResource(R.string.badge_first_name), stringResource(R.string.badge_first_desc), 1, totalPlays, Icons.Filled.MusicNote),
+                    badge(stringResource(R.string.badge_warm_name), stringResource(R.string.badge_warm_desc), 5, totalPlays, Icons.Filled.Whatshot),
+                    badge(stringResource(R.string.badge_ten_name), stringResource(R.string.badge_ten_desc), 10, totalPlays, Icons.Filled.Filter9Plus),
                 ),
             stringResource(R.string.badge_group_marathon) to
                 listOf(
-                    badge(stringResource(R.string.badge_fifty_name), stringResource(R.string.badge_fifty_desc), 50, totalPlays),
-                    badge(stringResource(R.string.badge_hundred_name), stringResource(R.string.badge_hundred_desc), 100, totalPlays),
-                    badge(stringResource(R.string.badge_big_name), stringResource(R.string.badge_big_desc), 250, totalPlays),
-                    badge(stringResource(R.string.badge_unstoppable_name), stringResource(R.string.badge_unstoppable_desc), 500, totalPlays),
-                    badge(stringResource(R.string.badge_legend_name), stringResource(R.string.badge_legend_desc), 1000, totalPlays),
+                    badge(stringResource(R.string.badge_fifty_name), stringResource(R.string.badge_fifty_desc), 50, totalPlays, Icons.Filled.Speed),
+                    badge(stringResource(R.string.badge_hundred_name), stringResource(R.string.badge_hundred_desc), 100, totalPlays, Icons.Filled.MilitaryTech),
+                    badge(stringResource(R.string.badge_big_name), stringResource(R.string.badge_big_desc), 250, totalPlays, Icons.Filled.FitnessCenter),
+                    badge(stringResource(R.string.badge_unstoppable_name), stringResource(R.string.badge_unstoppable_desc), 500, totalPlays, Icons.Filled.RocketLaunch),
+                    badge(stringResource(R.string.badge_legend_name), stringResource(R.string.badge_legend_desc), 1000, totalPlays, Icons.Filled.EmojiEvents),
                 ),
             stringResource(R.string.badge_group_levels) to
                 listOf(
-                    badge(stringResource(R.string.badge_silver_name), stringResource(R.string.badge_silver_desc), 10, level),
-                    badge(stringResource(R.string.badge_gold_name), stringResource(R.string.badge_gold_desc), 30, level),
-                    badge(stringResource(R.string.badge_platinum_name), stringResource(R.string.badge_platinum_desc), 50, level),
+                    badge(stringResource(R.string.badge_silver_name), stringResource(R.string.badge_silver_desc), 10, level, Icons.Filled.Hearing),
+                    badge(stringResource(R.string.badge_gold_name), stringResource(R.string.badge_gold_desc), 30, level, Icons.Filled.Star),
+                    badge(stringResource(R.string.badge_platinum_name), stringResource(R.string.badge_platinum_desc), 50, level, Icons.Filled.Diamond),
                 ),
             stringResource(R.string.badge_group_month) to
                 listOf(
-                    badge(stringResource(R.string.badge_month_name), stringResource(R.string.badge_month_desc), 30, playsThisMonth),
+                    badge(stringResource(R.string.badge_month_name), stringResource(R.string.badge_month_desc), 30, playsThisMonth, Icons.Filled.CalendarMonth),
                 ),
         )
     val badgeDefs = badgeGroups.flatMap { it.second }
@@ -374,8 +393,11 @@ fun NomaTuneProfileSection(
         remember {
             context.dataStore.data.map { it[UserAvatarKey] ?: "" }
         }.collectAsState(initial = "")
+    // The path never changes (same file is overwritten), so re-decode whenever a
+    // fresh save reports in — otherwise the old photo sticks until app restart.
+    var avatarTick by remember { mutableStateOf(0) }
     val avatarBitmap =
-        remember(avatarPath) {
+        remember(avatarPath, avatarTick) {
             if (avatarPath.isNotEmpty()) {
                 runCatching { BitmapFactory.decodeFile(avatarPath)?.asImageBitmap() }.getOrNull()
             } else {
@@ -560,11 +582,14 @@ fun NomaTuneProfileSection(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 badgeDefs.sortedByDescending { it.unlocked }.take(3).forEach { item ->
-                    Box(modifier = Modifier.size(58.dp)) {
+                    Box(
+                        modifier = Modifier.size(68.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Box(
                             modifier =
                                 Modifier
-                                    .matchParentSize()
+                                    .size(58.dp)
                                     .clip(ScallopShape())
                                     .background(
                                         if (item.unlocked) songAccent.firstOrNull() ?: scheme.primary
@@ -572,13 +597,20 @@ fun NomaTuneProfileSection(
                                     ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "々",
-                                color = if (item.unlocked) Color.White else scheme.onSurfaceVariant,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.title,
+                                tint = if (item.unlocked) Color.White else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(26.dp),
                             )
                         }
+                        // Orion's rounded snake orbiting the medallion.
+                        BadgeSnakeRing(
+                            fraction =
+                                if (item.unlocked) 1f else item.current.toFloat() / item.goal,
+                            modifier = Modifier.matchParentSize(),
+                            color = songAccent.firstOrNull() ?: scheme.primary,
+                        )
                         Box(
                             modifier =
                                 Modifier
@@ -628,6 +660,7 @@ fun NomaTuneProfileSection(
         CropProfilePhoto(
             uri = uri,
             onNewImage = { avatarPicker.launch("image/*") },
+            onSaved = { avatarTick++ },
             onDismiss = { pendingCropUri = null },
         )
     }
@@ -735,7 +768,7 @@ private fun PilotCard(
                         spotColor = Color(0xFF8E7BD6),
                     )
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF0C0C0E))
+                    .background(Color.Black)
                     .pointerInput(Unit) {
                         detectTapGestures { flipped = !flipped }
                     },
@@ -801,72 +834,9 @@ private fun PilotCardFront(
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        // Mochy-style: flat black card, no colour wash.
-                        drawRect(Color(0xFF0C0C0E))
-                        fun blob(color: Color, cx: Float, cy: Float, radius: Float) {
-                            drawCircle(
-                                brush =
-                                    Brush.radialGradient(
-                                        colors = listOf(color, Color.Transparent),
-                                        center = Offset(cx, cy),
-                                        radius = radius,
-                                    ),
-                                radius = radius,
-                                center = Offset(cx, cy),
-                            )
-                        }
-                        blob(
-                            Color.White.copy(alpha = 0.05f),
-                            size.width * 1.02f,
-                            size.height * 0.05f,
-                            size.width * 0.55f,
-                        )
-                        blob(
-                            Color.White.copy(alpha = 0.04f),
-                            size.width * 1.05f,
-                            size.height * 0.75f,
-                            size.width * 0.52f,
-                        )
-                        blob(
-                            Color.White.copy(alpha = 0.04f),
-                            size.width * 0.08f,
-                            size.height * 1.05f,
-                            size.width * 0.50f,
-                        )
-                        // Subtle grey sheen gliding with the tilt — no colour on the card.
-                        val fdx = yaw * 9f * density
-                        val fdy = pitch * 6f * density
-                        drawRect(
-                            brush =
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            Color.White.copy(alpha = 0.09f),
-                                            Color.White.copy(alpha = 0.02f),
-                                            Color.White.copy(alpha = 0.07f),
-                                        ),
-                                    start = Offset(fdx, fdy),
-                                    end = Offset(size.width + fdx, size.height + fdy),
-                                ),
-                        )
-                        // Bright glint sweep (brush offset, no gaps)
-                        val gdx = yaw * 16f * density
-                        val gdy = pitch * 9f * density
-                        drawRect(
-                            brush =
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = 0.55f),
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = 0.25f),
-                                            Color.Transparent,
-                                        ),
-                                    start = Offset(-size.width * 0.6f + gdx, gdy),
-                                    end = Offset(size.width * 1.6f + gdx, size.height + gdy),
-                                ),
-                        )
+                        // Mochy-style: perfectly flat black — no blobs, no sheen,
+                        // no glint. Nothing moves on the surface at all.
+                        drawRect(Color.Black)
                     },
         )
 
@@ -1039,23 +1009,8 @@ private fun PilotCardBack(
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        // Mochy-style flat black back.
-                        drawRect(Color(0xFF0C0C0E))
-                        val fdx = yaw * 9f * density
-                        val fdy = pitch * 6f * density
-                        drawRect(
-                            brush =
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            Color.White.copy(alpha = 0.08f),
-                                            Color.White.copy(alpha = 0.02f),
-                                            Color.White.copy(alpha = 0.06f),
-                                        ),
-                                    start = Offset(fdx, fdy),
-                                    end = Offset(size.width + fdx, size.height + fdy),
-                                ),
-                        )
+                        // Mochy-style perfectly flat black back — no shine.
+                        drawRect(Color.Black)
                     },
         )
 
@@ -1209,14 +1164,15 @@ private fun ThinProgress(
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+            // Orion-fast: one full wave cycle every 700 ms.
+            animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing)),
             label = "phase",
         )
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val stroke = 2.5.dp.toPx()
         val midY = size.height / 2f
         val amplitude = minOf(4.5.dp.toPx(), (size.height / 2f) - stroke)
-        val waves = 6f
+        val waves = 8f
         val clamped = progress.coerceIn(0f, 1f)
         val endX = size.width * clamped
         val step = 2.dp.toPx()
@@ -1700,11 +1656,11 @@ private fun BadgeArchiveSheet(
                             .background(if (featured.unlocked) scheme.primary else scheme.surface),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "々",
-                        color = if (featured.unlocked) scheme.onPrimary else scheme.onSurfaceVariant,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
+                    Icon(
+                        imageVector = featured.icon,
+                        contentDescription = featured.title,
+                        tint = if (featured.unlocked) scheme.onPrimary else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp),
                     )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
@@ -1775,11 +1731,14 @@ private fun BadgeArchiveSheet(
                                 modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Box(modifier = Modifier.size(64.dp)) {
+                                Box(
+                                    modifier = Modifier.size(74.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Box(
                                         modifier =
                                             Modifier
-                                                .matchParentSize()
+                                                .size(64.dp)
                                                 .clip(ScallopShape())
                                                 .background(
                                                     if (item.unlocked) scheme.primary
@@ -1787,15 +1746,24 @@ private fun BadgeArchiveSheet(
                                                 ),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            text = "々",
-                                            color =
+                                        Icon(
+                                            imageVector = item.icon,
+                                            contentDescription = item.title,
+                                            tint =
                                                 if (item.unlocked) scheme.onPrimary
                                                 else scheme.onSurfaceVariant,
-                                            fontSize = 26.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.size(28.dp),
                                         )
                                     }
+                                    // Orion's rounded snake: a wavy ring travelling
+                                    // around every badge, filling with progress.
+                                    BadgeSnakeRing(
+                                        fraction =
+                                            if (item.unlocked) 1f
+                                            else item.current.toFloat() / item.goal,
+                                        modifier = Modifier.matchParentSize(),
+                                        color = scheme.primary,
+                                    )
                                     Box(
                                         modifier =
                                             Modifier
@@ -1846,6 +1814,59 @@ private fun BadgeArchiveSheet(
 }
 
 /**
+ * Orion's rounded snake: a wavy circle that orbits each badge forever.
+ * `fraction` is how much of the circle is filled (progress), the rest is not
+ * drawn — locked badges show a tiny travelling nub like Orion's 0-progress.
+ */
+@Composable
+private fun BadgeSnakeRing(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFF7B6CF6),
+) {
+    val infinite = rememberInfiniteTransition(label = "ring")
+    val phase by
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing)),
+            label = "ringPhase",
+        )
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val stroke = 2.5.dp.toPx()
+        val radius = (minOf(size.width, size.height) / 2f) - stroke
+        val f = fraction.coerceIn(0.07f, 1f)
+        val waves = 12f
+        val amp = 2.4.dp.toPx()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val path = Path()
+        val steps = 120
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val ang = (-Math.PI / 2.0) + t * f * 2.0 * Math.PI
+            val rr = radius + sin((ang * waves).toFloat() + phase) * amp
+            val x = cx + (Math.cos(ang).toFloat() * rr)
+            val y = cy + (Math.sin(ang).toFloat() * rr)
+            if (i == 0) {
+                path.moveTo(x, y)
+            } else {
+                path.lineTo(x, y)
+            }
+        }
+        drawPath(
+            path,
+            color,
+            style =
+                androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+        )
+    }
+}
+
+/**
  * Mochy-style photo adjust screen: the photo fills the screen behind a bright
  * circular guide, pan/zoom until the face sits in the circle, Done saves
  * exactly that crop as the profile picture.
@@ -1854,6 +1875,7 @@ private fun BadgeArchiveSheet(
 private fun CropProfilePhoto(
     uri: Uri,
     onNewImage: () -> Unit,
+    onSaved: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2019,7 +2041,12 @@ private fun CropProfilePhoto(
                                         }
                                     }
                                 withContext(Dispatchers.Main) {
-                                    if (result.isSuccess) onDismiss() else saving = false
+                                    if (result.isSuccess) {
+                                        onSaved()
+                                        onDismiss()
+                                    } else {
+                                        saving = false
+                                    }
                                 }
                             }
                         },
