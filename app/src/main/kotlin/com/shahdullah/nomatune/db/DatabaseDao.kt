@@ -601,6 +601,9 @@ interface DatabaseDao {
     @Query("SELECT COALESCE(SUM(count), 0) from playCount")
     fun getTotalPlays(): Flow<Int>
 
+    @Query("SELECT COALESCE(COUNT(*), 0) FROM event")
+    fun getEventCount(): Flow<Int>
+
     @Query("SELECT sum(count) from playCount WHERE song = :songId AND year = :year")
     fun getPlayCountByYear(
         songId: String?,

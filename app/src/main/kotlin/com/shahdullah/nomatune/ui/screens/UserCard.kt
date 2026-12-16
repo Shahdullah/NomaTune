@@ -57,8 +57,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -97,6 +100,7 @@ import com.shahdullah.nomatune.LocalPlayerConnection
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.constants.LastLevelKey
 import com.shahdullah.nomatune.constants.UserNameKey
+import com.shahdullah.nomatune.constants.ProfilePhotoKey
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
 import com.shahdullah.nomatune.utils.dataStore
 import kotlinx.coroutines.Dispatchers
@@ -116,14 +120,11 @@ private val TealAccent = Color(0xFF1F9C8E)
 private val PillDark = Color(0xFF232038)
 private val CardBase = Color(0xFFFBF9FF)
 
-private val TilePink = Color(0xFFF9DCE7)
-private val TilePinkInk = Color(0xFFB02A57)
-private val TileGreen = Color(0xFFD9F3E4)
-private val TileGreenInk = Color(0xFF1E8E5A)
-private val TileYellow = Color(0xFFFBF1CB)
-private val TileYellowInk = Color(0xFFA67C00)
-private val TilePurple = Color(0xFFE9DFFB)
-private val TilePurpleInk = Color(0xFF6B4BC9)
+/* Material 3 dynamic tiles — colors come from the theme/song palette */
+private fun tileColors(): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
+    return Pair(scheme.surfaceContainer, scheme.onSurface)
+}
 
 private val FoilColors =
     listOf(
@@ -136,7 +137,7 @@ private val FoilColors =
 
 private const val MaxYawDegrees = 16f
 private const val MaxPitchDegrees = 13f
-private const val TotalBadges = 6
+private const val TotalBadges = 9
 
 /** N-lobed scalloped "flower" shape used for badges, like Orion's. */
 private class ScallopShape(
@@ -204,11 +205,11 @@ fun NomaTuneProfileSection(
     albumCount: Int,
     artistCount: Int,
     totalPlays: Int,
+    eventCount: Int = totalPlays,
     modifier: Modifier = Modifier,
 ) {
-    // XP comes from real listening: every played song is worth 10 XP and every
-    // 100 XP (10 songs) is a new level — the card actually works as you listen.
-    val totalXp = totalPlays * 10
+    // XP comes from real listening events — every real play event = 10 XP, 100 XP = new level.
+    val totalXp = eventCount * 10
     val level = 1 + totalXp / 100
     val tier =
         when {
@@ -221,6 +222,9 @@ fun NomaTuneProfileSection(
         (if (playlistCount > 0) 1 else 0) +
             (if (albumCount > 0) 1 else 0) +
             (if (artistCount > 0) 1 else 0) +
+            (if (eventCount >= 1) 1 else 0) +
+            (if (eventCount >= 10) 1 else 0) +
+            (if (eventCount >= 50) 1 else 0) +
             (if (level >= 10) 1 else 0) +
             (if (level >= 30) 1 else 0) +
             (if (level >= 50) 1 else 0)
@@ -233,6 +237,22 @@ fun NomaTuneProfileSection(
             context.dataStore.data.map { it[UserNameKey] ?: defaultName }
         }.collectAsState(initial = defaultName)
     var editingName by remember { mutableStateOf(false) }
+
+    // Profile photo — saved locally, changeable by user.
+    val profilePhotoPath by
+        remember {
+            context.dataStore.data.map { it[ProfilePhotoKey] ?: "" }
+        }.collectAsState(initial = "")
+    val pickImageLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.GetContent(),
+        ) { uri ->
+            uri?.let {
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs -> prefs[ProfilePhotoKey] = it.toString() }
+                }
+            }
+        }
 
     // Level-up celebration: fires only when the level actually grows.
     var showLevelUp by remember { mutableStateOf(false) }
@@ -376,16 +396,16 @@ fun NomaTuneProfileSection(
                     emoji = "♪",
                     value = playlistCount.toString(),
                     label = stringResource(R.string.user_card_playlists),
-                    container = TilePink,
-                    ink = TilePinkInk,
+                    container = MaterialTheme.colorScheme.primaryContainer,
+                    ink = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
                 )
                 StatTile(
                     emoji = "◉",
                     value = albumCount.toString(),
                     label = stringResource(R.string.user_card_albums),
-                    container = TileGreen,
-                    ink = TileGreenInk,
+                    container = MaterialTheme.colorScheme.secondaryContainer,
+                    ink = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -394,16 +414,16 @@ fun NomaTuneProfileSection(
                     emoji = "⚡",
                     value = totalXp.toString(),
                     label = stringResource(R.string.user_card_xp_earned),
-                    container = TileYellow,
-                    ink = TileYellowInk,
+                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                    ink = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier.weight(1f),
                 )
                 StatTile(
                     emoji = "★",
                     value = stringResource(R.string.user_card_rank_short, level),
                     label = stringResource(R.string.user_card_rank),
-                    container = TilePurple,
-                    ink = TilePurpleInk,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    ink = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -416,7 +436,7 @@ fun NomaTuneProfileSection(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xFFF3F2F8))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                     .padding(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,9 +482,9 @@ fun NomaTuneProfileSection(
                 modifier = Modifier.padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                BadgeChip(Color(0xFFF9DCE7), TilePinkInk)
-                BadgeChip(Color(0xFFD9F3E4), TileGreenInk)
-                BadgeChip(Color(0xFFD9EDFF), Color(0xFF3B7DD8))
+                BadgeChip(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface)
+                BadgeChip(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                BadgeChip(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
             }
         }
     }
@@ -776,6 +796,7 @@ private fun PilotCardFront(
                     modifier =
                         Modifier
                             .size(76.dp)
+                            .clickable { pickImageLauncher.launch("image/*") }
                             .drawBehind {
                                 val ring = Path()
                                 val cx = size.width / 2f
@@ -805,14 +826,41 @@ private fun PilotCardFront(
                                 .background(Color(0xFFECEAF3)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.nt_user_avatar),
-                            contentDescription = null,
-                            modifier =
-                                Modifier
-                                    .size(50.dp)
-                                    .clip(CircleShape),
-                        )
+                        if (profilePhotoPath.isNotBlank()) {
+                            val profileBitmap by produceState<android.graphics.Bitmap?>(
+                                initialValue = null,
+                                key1 = profilePhotoPath,
+                            ) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val req = ImageRequest.Builder(context)
+                                            .data(profilePhotoPath)
+                                            .build()
+                                        val result = context.imageLoader.execute(req)
+                                        result.image?.toBitmap()
+                                    }.getOrNull()
+                                }
+                            }
+                            if (profileBitmap != null) {
+                                Image(
+                                    bitmap = profileBitmap.asImageBitmap(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(50.dp).clip(CircleShape),
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(R.drawable.nt_user_avatar),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(50.dp).clip(CircleShape),
+                                )
+                            }
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.nt_user_avatar),
+                                contentDescription = null,
+                                modifier = Modifier.size(50.dp).clip(CircleShape),
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(16.dp))
@@ -916,9 +964,9 @@ private fun PilotCardBack(
             Spacer(modifier = Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 listOf(
-                    Color(0xFFF9DCE7) to TilePinkInk,
-                    Color(0xFFD9F3E4) to TileGreenInk,
-                    Color(0xFFD9EDFF) to Color(0xFF3B7DD8),
+                    MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface,
+                    MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer,
+                    MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer,
                 ).forEach { (bg, ink) ->
                     Box(
                         modifier =

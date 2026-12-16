@@ -42,6 +42,11 @@ class AccountViewModel
     val albums = MutableStateFlow<List<AlbumItem>?>(null)
     val artists = MutableStateFlow<List<ArtistItem>?>(null)
 
+    /** Real listening events — drives real-time badges and listening milestones. */
+    val eventCount =
+        database.getEventCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /** Total songs played — drives the Pilot card's XP and levels. */
     val totalPlays =
         database.getTotalPlays()
