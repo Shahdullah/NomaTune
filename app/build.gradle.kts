@@ -145,6 +145,18 @@ android {
                 keyPassword = System.getenv("KEY_PASSWORD")
             }
         }
+        // Nightly CI also builds a release APK (size experiment) and signs it with the
+        // same debug keystore CI already verifies for the debug build. Env vars come
+        // from the workflow's "Set up debug keystore" step.
+        create("debugKey") {
+            val path = System.getenv("DEBUG_KEYSTORE_PATH")
+            if (!path.isNullOrBlank() && file(path).exists()) {
+                storeFile = file(path)
+                storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("DEBUG_KEYSTORE_ALIAS")
+                keyPassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -155,6 +167,9 @@ android {
             val ksPath = System.getenv("KEYSTORE_PATH")
             if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (!System.getenv("DEBUG_KEYSTORE_PATH").isNullOrBlank()) {
+                // Nightly size experiment: release signed with the CI debug keystore.
+                signingConfig = signingConfigs.getByName("debugKey")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

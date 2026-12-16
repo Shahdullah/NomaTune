@@ -35,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.graphicsLayer
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -372,19 +385,11 @@ fun NomaTuneProfileSection(
                 null
             }
         }
+    // Picked photo waits here until the user positions it in the circle crop screen.
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     val avatarPicker =
         rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    runCatching {
-                        val file = File(context.filesDir, "user_avatar.img")
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(file).use { out -> input.copyTo(out) }
-                        }
-                        context.dataStore.edit { it[UserAvatarKey] = file.absolutePath }
-                    }
-                }
-            }
+            if (uri != null) pendingCropUri = uri
         }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -551,12 +556,13 @@ fun NomaTuneProfileSection(
                 fill = songAccent.firstOrNull() ?: scheme.primary,
                 track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
-            // Orion-style medallion row: scalloped 々 badges with lock/check chip.
+            // Orion-style medallion row: the badges YOU hold come first, locked
+            // ones fill the remaining slots.
             Row(
                 modifier = Modifier.padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                badgeDefs.take(3).forEach { item ->
+                badgeDefs.sortedByDescending { it.unlocked }.take(3).forEach { item ->
                     Box(modifier = Modifier.size(58.dp)) {
                         Box(
                             modifier =
@@ -618,6 +624,14 @@ fun NomaTuneProfileSection(
             badgeGroups = badgeGroups,
             badgeDefs = badgeDefs,
             onDismiss = { showBadges = false },
+        )
+    }
+
+    pendingCropUri?.let { uri ->
+        CropProfilePhoto(
+            uri = uri,
+            onNewImage = { avatarPicker.launch("image/*") },
+            onDismiss = { pendingCropUri = null },
         )
     }
 }
@@ -724,7 +738,7 @@ private fun PilotCard(
                         spotColor = Color(0xFF8E7BD6),
                     )
                     .clip(RoundedCornerShape(28.dp))
-                    .background(CardBase)
+                    .background(Color(0xFF0C0C0E))
                     .pointerInput(Unit) {
                         detectTapGestures { flipped = !flipped }
                     },
@@ -782,31 +796,16 @@ private fun PilotCardFront(
     onPickAvatar: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    // Foil follows the song's colors, else the Material3 scheme — adapts to dark/light.
-    val foilStops =
-        if (accent.isNotEmpty()) accent
-        else listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.primary)
     Box(modifier = Modifier.fillMaxWidth()) {
-        // Holographic base, pastel blobs, rainbow foil and glint — drawn with
-        // the real layout size so the gradients land where they should.
+        // Flat black base, faint texture blobs and a grey sheen — drawn with
+        // the real layout size so everything lands where it should.
         Box(
             modifier =
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        drawRect(
-                            brush =
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            scheme.primaryContainer,
-                                            scheme.secondaryContainer,
-                                            scheme.tertiaryContainer,
-                                        ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height),
-                                ),
-                        )
+                        // Mochy-style: flat black card, no colour wash.
+                        drawRect(Color(0xFF0C0C0E))
                         fun blob(color: Color, cx: Float, cy: Float, radius: Float) {
                             drawCircle(
                                 brush =
@@ -820,35 +819,38 @@ private fun PilotCardFront(
                             )
                         }
                         blob(
-                            Color(0xFFF9D5E6).copy(alpha = 0.85f),
+                            Color.White.copy(alpha = 0.05f),
                             size.width * 1.02f,
                             size.height * 0.05f,
                             size.width * 0.55f,
                         )
                         blob(
-                            Color(0xFFDCD2FF).copy(alpha = 0.80f),
+                            Color.White.copy(alpha = 0.04f),
                             size.width * 1.05f,
                             size.height * 0.75f,
                             size.width * 0.52f,
                         )
                         blob(
-                            Color(0xFFD3F5E7).copy(alpha = 0.80f),
+                            Color.White.copy(alpha = 0.04f),
                             size.width * 0.08f,
                             size.height * 1.05f,
                             size.width * 0.50f,
                         )
-                        // Foil glides with the tilt — brush offset over a full-size
-                        // rect (offsetting the rect itself would expose white gaps)
+                        // Subtle grey sheen gliding with the tilt — no colour on the card.
                         val fdx = yaw * 9f * density
                         val fdy = pitch * 6f * density
                         drawRect(
                             brush =
                                 Brush.linearGradient(
-                                    colors = foilStops,
+                                    colors =
+                                        listOf(
+                                            Color.White.copy(alpha = 0.09f),
+                                            Color.White.copy(alpha = 0.02f),
+                                            Color.White.copy(alpha = 0.07f),
+                                        ),
                                     start = Offset(fdx, fdy),
                                     end = Offset(size.width + fdx, size.height + fdy),
                                 ),
-                            alpha = 0.5f,
                         )
                         // Bright glint sweep (brush offset, no gaps)
                         val gdx = yaw * 16f * density
@@ -900,7 +902,7 @@ private fun PilotCardFront(
                 Spacer(modifier = Modifier.width(9.dp))
                 Text(
                     text = stringResource(R.string.user_card_header, tier),
-                    color = scheme.onSurface,
+                    color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.6.sp,
@@ -910,12 +912,12 @@ private fun PilotCardFront(
                     modifier =
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(accent.firstOrNull()?.darkened(0.6f) ?: scheme.onSurface)
+                            .background(accent.firstOrNull()?.darkened(0.6f) ?: Color(0xFF26262B))
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.user_card_level, level),
-                        color = if (accent.isNotEmpty()) Color.White else scheme.surface,
+                        color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -948,7 +950,7 @@ private fun PilotCardFront(
                                     if (i == 0) ring.moveTo(x, y) else ring.lineTo(x, y)
                                 }
                                 ring.close()
-                                drawPath(ring, scheme.onSurface, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2.dp.toPx()))
+                                drawPath(ring, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2.dp.toPx()))
                             },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -957,7 +959,7 @@ private fun PilotCardFront(
                             Modifier
                                 .size(58.dp)
                                 .clip(CircleShape)
-                                .background(scheme.surface),
+                                .background(Color(0xFF1A1A1E)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (avatarBitmap != null) {
@@ -985,14 +987,14 @@ private fun PilotCardFront(
                 Column(modifier = Modifier.clickable(onClick = onEditName)) {
                     Text(
                         text = name,
-                        color = scheme.onSurface,
+                        color = Color.White,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                     )
                     Text(
                         text = stringResource(R.string.user_card_tier_xp, tier, totalXp),
-                        color = accent.firstOrNull() ?: scheme.primary,
+                        color = accent.firstOrNull() ?: Color(0xFF9EC1FF),
                         fontSize = 15.sp,
                         maxLines = 1,
                     )
@@ -1005,14 +1007,14 @@ private fun PilotCardFront(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "$playlistCount  ·  $albumCount  ·  $artistCount",
-                    color = scheme.onSurfaceVariant,
+                    color = Color(0xFF9A9AA5),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = stringResource(R.string.user_card_since),
-                    color = scheme.tertiary,
+                    color = accent.firstOrNull() ?: Color(0xFFD7B56D),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -1034,38 +1036,28 @@ private fun PilotCardBack(
     accent: List<Color>,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val foilStops =
-        if (accent.isNotEmpty()) accent
-        else listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.primary)
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier =
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        drawRect(
-                            brush =
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            scheme.secondaryContainer,
-                                            scheme.tertiaryContainer,
-                                            scheme.primaryContainer,
-                                        ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height),
-                                ),
-                        )
+                        // Mochy-style flat black back.
+                        drawRect(Color(0xFF0C0C0E))
                         val fdx = yaw * 9f * density
                         val fdy = pitch * 6f * density
                         drawRect(
                             brush =
                                 Brush.linearGradient(
-                                    colors = foilStops,
+                                    colors =
+                                        listOf(
+                                            Color.White.copy(alpha = 0.08f),
+                                            Color.White.copy(alpha = 0.02f),
+                                            Color.White.copy(alpha = 0.06f),
+                                        ),
                                     start = Offset(fdx, fdy),
                                     end = Offset(size.width + fdx, size.height + fdy),
                                 ),
-                            alpha = 0.45f,
                         )
                     },
         )
@@ -1080,7 +1072,7 @@ private fun PilotCardBack(
             // Monthly recap — flipped side of the card.
             Text(
                 text = stringResource(R.string.user_card_recap),
-                color = scheme.onSurface,
+                color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.6.sp,
@@ -1088,38 +1080,38 @@ private fun PilotCardBack(
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = playsThisMonth.toString(),
-                color = accent.firstOrNull() ?: scheme.primary,
+                color = accent.firstOrNull() ?: Color(0xFF9EC1FF),
                 fontSize = 44.sp,
                 fontWeight = FontWeight.Bold,
             )
             Text(
                 text = stringResource(R.string.user_card_this_month),
-                color = scheme.onSurfaceVariant,
+                color = Color(0xFF9A9AA5),
                 fontSize = 13.sp,
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.user_card_songs_played, totalPlays),
-                color = scheme.onSurface,
+                color = Color.White,
                 fontSize = 13.sp,
             )
             Spacer(modifier = Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.user_card_level, level),
-                    color = if (accent.isNotEmpty()) Color.White else scheme.surface,
+                    color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier =
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(accent.firstOrNull()?.darkened(0.6f) ?: scheme.onSurface)
+                            .background(accent.firstOrNull()?.darkened(0.6f) ?: Color(0xFF26262B))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.user_card_tier_xp, tier, totalXp),
-                    color = scheme.onSurface,
+                    color = Color.White,
                     fontSize = 14.sp,
                 )
             }
@@ -1130,8 +1122,8 @@ private fun PilotCardBack(
                     Modifier
                         .fillMaxWidth()
                         .height(16.dp),
-                fill = accent.firstOrNull() ?: scheme.primary,
-                track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
+                fill = accent.firstOrNull() ?: Color(0xFF9EC1FF),
+                track = Color.White.copy(alpha = 0.15f),
             )
             Text(
                 text =
@@ -1140,7 +1132,7 @@ private fun PilotCardBack(
                         (level * 100 - totalXp) / 10,
                         level + 1,
                     ),
-                color = scheme.onSurfaceVariant,
+                color = Color(0xFF9A9AA5),
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -1205,7 +1197,8 @@ private fun StatTile(
 /* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
 
 /**
- * Thin straight progress line, Orion style: subtle track, accent fill, end dot.
+ * Thin progress line that undulates like Orion's snake motion: a gentle wave
+ * travels across the bar forever; the filled part wears the accent color.
  */
 @Composable
 private fun ThinProgress(
@@ -1214,32 +1207,53 @@ private fun ThinProgress(
     fill: Color = Color(0xFF4F5BD5),
     track: Color = Color(0x33000000),
 ) {
+    val infinite = rememberInfiniteTransition(label = "progress")
+    val phase by
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+            label = "phase",
+        )
     androidx.compose.foundation.Canvas(modifier = modifier) {
-        val stroke = 3.dp.toPx()
+        val stroke = 2.5.dp.toPx()
         val midY = size.height / 2f
+        val amplitude = minOf(4.5.dp.toPx(), (size.height / 2f) - stroke)
+        val waves = 6f
         val clamped = progress.coerceIn(0f, 1f)
         val endX = size.width * clamped
-        drawLine(
-            color = track,
-            start = Offset(0f, midY),
-            end = Offset(size.width, midY),
-            strokeWidth = stroke,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-        if (endX > 1f) {
-            drawLine(
-                color = fill,
-                start = Offset(0f, midY),
-                end = Offset(endX, midY),
-                strokeWidth = stroke,
+        val step = 2.dp.toPx()
+
+        fun wavePath(from: Float, to: Float): Path {
+            val p = Path()
+            var x = from
+            var first = true
+            while (x <= to) {
+                val angle = phase + (x / size.width) * waves * 2f * Math.PI.toFloat()
+                val y = midY - sin(angle) * amplitude
+                if (first) {
+                    p.moveTo(x, y)
+                    first = false
+                } else {
+                    p.lineTo(x, y)
+                }
+                x += step
+            }
+            return p
+        }
+
+        val style =
+            androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
+        if (endX > step) drawPath(wavePath(0f, endX), fill, style = style)
+        if (endX < size.width - step) drawPath(wavePath(endX, size.width), track, style = style)
+        if (clamped > 0.02f) {
+            val angle = phase + clamped * waves * 2f * Math.PI.toFloat()
+            val endY = midY - sin(angle) * amplitude
+            drawCircle(fill, radius = stroke * 1.6f, center = Offset(endX, endY))
         }
-        drawCircle(
-            color = fill,
-            radius = stroke * 1.7f,
-            center = Offset(endX.coerceAtMost(size.width), midY),
-        )
     }
 }
 
@@ -1829,6 +1843,204 @@ private fun BadgeArchiveSheet(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
                 Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Mochy-style photo adjust screen: the photo fills the screen behind a bright
+ * circular guide, pan/zoom until the face sits in the circle, Done saves
+ * exactly that crop as the profile picture.
+ */
+@Composable
+private fun CropProfilePhoto(
+    uri: Uri,
+    onNewImage: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var full by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var saving by remember(uri) { mutableStateOf(false) }
+    LaunchedEffect(uri) {
+        full =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                        context.contentResolver
+                            .openInputStream(uri)
+                            ?.use { BitmapFactory.decodeStream(it) }
+                    }
+                    .getOrNull()
+            }
+    }
+    var scale by remember(uri) { mutableStateOf(1f) }
+    var tx by remember(uri) { mutableStateOf(0f) }
+    var ty by remember(uri) { mutableStateOf(0f) }
+
+    Dialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties =
+            DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+        ) {
+            val image = full
+            if (image == null) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color.White,
+                )
+            } else {
+                var scrW by remember(uri) { mutableStateOf(0f) }
+                var scrH by remember(uri) { mutableStateOf(0f) }
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .onSizeChanged {
+                                scrW = it.width.toFloat()
+                                scrH = it.height.toFloat()
+                            }
+                            .pointerInput(image) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    scale = (scale * zoom).coerceIn(1f, 5f)
+                                    tx += pan.x
+                                    ty += pan.y
+                                }
+                            }
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = tx
+                                translationY = ty
+                            },
+                )
+                // Dim everything outside the circle, bright guide ring on top.
+                val rPx = minOf(scrW, scrH) * 0.39f
+                androidx.compose.foundation.Canvas(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+                ) {
+                    if (rPx > 1f) {
+                        drawRect(Color.Black.copy(alpha = 0.55f))
+                        drawCircle(
+                            color = Color.Transparent,
+                            radius = rPx,
+                            blendMode = BlendMode.Clear,
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = rPx,
+                            style =
+                                androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.user_card_adjust_photo),
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(top = 56.dp),
+                )
+                Row(
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onNewImage,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.user_card_select_new), fontSize = 14.sp)
+                    }
+                    Button(
+                        onClick = {
+                            if (scrW < 1f || saving) return@Button
+                            saving = true
+                            scope.launch(Dispatchers.IO) {
+                                val result =
+                                    runCatching {
+                                        val k = maxOf(scrW / image.width, scrH / image.height)
+                                        val dw = image.width * k
+                                        val dh = image.height * k
+                                        val left = (scrW - dw) / 2f
+                                        val top = (scrH - dh) / 2f
+                                        val cx = scrW / 2f
+                                        val cy = scrH / 2f
+                                        fun imgX(sx: Float) =
+                                            ((cx + (sx - cx - tx) / scale) - left) / k
+                                        fun imgY(sy: Float) =
+                                            ((cy + (sy - cy - ty) / scale) - top) / k
+                                        var side = (2f * rPx) / (scale * k)
+                                        side = minOf(side, image.width.toFloat())
+                                        side = minOf(side, image.height.toFloat())
+                                        val x0 =
+                                            imgX(cx - rPx)
+                                                .coerceIn(0f, image.width - side)
+                                                .toInt()
+                                        val y0 =
+                                            imgY(cy - rPx)
+                                                .coerceIn(0f, image.height - side)
+                                                .toInt()
+                                        val crop =
+                                            Bitmap.createBitmap(
+                                                image,
+                                                x0,
+                                                y0,
+                                                side.toInt().coerceAtLeast(1),
+                                                side.toInt().coerceAtLeast(1),
+                                            )
+                                        val file = File(context.filesDir, "user_avatar.img")
+                                        FileOutputStream(file).use { out ->
+                                            crop.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                                        }
+                                        context.dataStore.edit {
+                                            it[UserAvatarKey] = file.absolutePath
+                                        }
+                                    }
+                                withContext(Dispatchers.Main) {
+                                    if (result.isSuccess) onDismiss() else saving = false
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                            ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.user_card_done),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
     }

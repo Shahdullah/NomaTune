@@ -1301,6 +1301,8 @@
     <string name="user_card_archive_title">Badge archive</string>
     <string name="user_card_archive_sub">Every badge you have earned from listening — and the road to the ones you have not.</string>
     <string name="user_card_edit_profile">Edit profile</string>
+    <string name="user_card_adjust_photo">Adjust your photo profile</string>
+    <string name="user_card_select_new">Select new image</string>
     <string name="user_card_username">username</string>
     <string name="user_card_profile_picture">profile picture</string>
     <string name="user_card_done">Done</string>

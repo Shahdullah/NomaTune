@@ -77,6 +77,12 @@ jobs:
           TOGETHER_BEARER_TOKEN: ${{ secrets.TOGETHER_BEARER_TOKEN }}
           CANVAS_BEARER_TOKEN: ${{ secrets.CANVAS_BEARER_TOKEN }}
 
+      # Size experiment: a MINIFIED release build too — user wants to see how many
+      # MB the release variant comes to (R8 off in debug keeps Google sign-in alive,
+      # so release ships as the small artifact beside the debug one).
+      - name: Build release APK (size experiment)
+        run: ./gradlew assembleGmsMobileArm64Release --stacktrace
+
       # Delivered as a GitHub Release asset instead of an Actions artifact:
       # the account's Actions artifact storage quota is full, and release
       # assets are stored separately.
@@ -86,13 +92,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK="$(ls app/build/outputs/apk/gmsMobileArm64/debug/*.apk)"
-          echo "Publishing $APK ($(du -h "$APK" | cut -f1))"
+          DEBUG_APK="$(ls app/build/outputs/apk/gmsMobileArm64/debug/*.apk)"
+          RELEASE_APK="$(ls app/build/outputs/apk/gmsMobileArm64/release/*.apk)"
+          echo "Publishing debug: $DEBUG_APK ($(du -h "$DEBUG_APK" | cut -f1))"
+          echo "Publishing release: $RELEASE_APK ($(du -h "$RELEASE_APK" | cut -f1))"
           if gh release view nightly >/dev/null 2>&1; then
-            gh release upload nightly "$APK" --clobber
+            gh release upload nightly "$DEBUG_APK" "$RELEASE_APK" --clobber
           else
-            gh release create nightly "$APK" \
-              --title "NomaTune nightly debug" \
-              --notes "Auto-built debug APK with the in-app launcher icon changer."
+            gh release create nightly "$DEBUG_APK" "$RELEASE_APK" \
+              --title "NomaTune nightly" \
+              --notes "Auto-built debug + release APKs with the in-app launcher icon changer."
           fi
           echo "Done: $(gh release view nightly --json url -q .url)"
