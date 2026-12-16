@@ -452,8 +452,8 @@ fun NomaTuneProfileSection(
         remember(pageMeasurer) { pageMeasurer.measure("NOMATUNE ", giantStyle).size.width }
     val giantDurationMs =
         ((giantTilePx / (LocalDensity.current.density * 30f)) * 1000f)
-            .toLong()
-            .coerceAtLeast(500L)
+            .toInt()
+            .coerceAtLeast(500)
     val giantClock = rememberInfiniteTransition(label = "giant")
     val giantPhase by
         giantClock.animateFloat(
