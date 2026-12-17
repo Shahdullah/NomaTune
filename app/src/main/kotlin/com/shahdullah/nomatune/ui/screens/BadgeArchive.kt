@@ -531,10 +531,11 @@ internal fun BadgeArchiveSheet(
     val unlockedCount = badgeDefs.count { it.unlocked }
     // Spotlight: opens on the next badge worth chasing; tapping any
     // badge takes it over and the page jumps up so the info is in view.
-    var focusTitle by remember {
-        mutableStateOf((badgeDefs.firstOrNull { !it.unlocked } ?: badgeDefs.last()).title)
+    // Keyed by id (not title) so hidden "???" badges stay distinguishable.
+    var focusId by remember {
+        mutableStateOf((badgeDefs.firstOrNull { !it.unlocked } ?: badgeDefs.last()).id)
     }
-    val featured = badgeDefs.firstOrNull { it.title == focusTitle }
+    val featured = badgeDefs.firstOrNull { it.id == focusId }
         ?: badgeDefs.firstOrNull { !it.unlocked }
         ?: badgeDefs.last()
     val archiveScroll = rememberScrollState()
@@ -593,11 +594,11 @@ internal fun BadgeArchiveSheet(
             // Spotlight: the focused badge, large — what it is, how to
             // earn it and how far along the pilot is.
             AnimatedContent(
-                targetState = featured.title,
+                targetState = featured.id,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "spot",
-            ) { title ->
-                val f = badgeDefs.firstOrNull { it.title == title } ?: featured
+            ) { id ->
+                val f = badgeDefs.firstOrNull { it.id == id } ?: featured
                 Row(
                     modifier =
                         Modifier
@@ -618,7 +619,8 @@ internal fun BadgeArchiveSheet(
                                 .background(
                                     if (f.unlocked) scheme.primary.copy(alpha = 0.16f)
                                     else scheme.surfaceContainerHighest,
-                                ),
+                                )
+                                .border(2.5.dp, rarityFrameColor(f.rarity), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -662,7 +664,8 @@ internal fun BadgeArchiveSheet(
                             fontSize = 13.sp,
                             modifier = Modifier.padding(top = 4.dp),
                         )
-                        if (!f.unlocked) {
+                        // Hidden badges keep their progress secret too.
+                        if (!f.unlocked && !f.hidden) {
                             ThinProgress(
                                 progress = (f.current.toFloat() / f.goal).coerceIn(0f, 1f),
                                 modifier =
@@ -713,24 +716,29 @@ internal fun BadgeArchiveSheet(
                                     modifier = Modifier.size(74.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(64.dp)
-                                                .clip(
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(64.dp)
+                                            .let { m ->
+                                                val shape =
                                                     if (item.unlocked) ScallopShape()
-                                                    else CircleShape,
-                                                )
-                                                .background(
-                                                    if (item.unlocked) scheme.primary
-                                                    else scheme.surfaceContainerHighest,
-                                                )
-                                                .clickable {
-                                                    focusTitle = item.title
-                                                    scope.launch {
-                                                        archiveScroll.animateScrollTo(0)
+                                                    else CircleShape
+                                                m
+                                                    .clip(shape)
+                                                    .background(
+                                                        if (item.unlocked) scheme.primary
+                                                        else scheme.surfaceContainerHighest,
+                                                    )
+                                                    // Rarity frame colour (section C).
+                                                    .border(2.dp, rarityFrameColor(item.rarity), shape)
+                                                    .clickable {
+                                                        focusId = item.id
+                                                        scope.launch {
+                                                            archiveScroll.animateScrollTo(0)
+                                                        }
                                                     }
-                                                },
+                                            },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(

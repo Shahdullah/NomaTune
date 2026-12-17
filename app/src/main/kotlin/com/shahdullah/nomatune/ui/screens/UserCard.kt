@@ -810,6 +810,12 @@ fun NomaTuneProfileSection(
                                     .background(
                                         if (item.unlocked) songAccent.firstOrNull() ?: scheme.primary
                                         else scheme.surfaceContainerHighest,
+                                    )
+                                    // Rarity frame colour (section C).
+                                    .border(
+                                        2.dp,
+                                        rarityFrameColor(item.rarity),
+                                        if (item.unlocked) ScallopShape() else CircleShape,
                                     ),
                             contentAlignment = Alignment.Center,
                         ) {
