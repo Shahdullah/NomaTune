@@ -383,6 +383,24 @@ fun AboutScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             )
+
+            Spacer(Modifier.height(24.dp))
+
+            SectionHeader(
+                title = stringResource(R.string.about_credits),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                text = stringResource(R.string.about_credits_archive_tune),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
             Spacer(Modifier.height(24.dp))
         }
     }

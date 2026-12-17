@@ -569,6 +569,8 @@
     <string name="about_contributors">Contributors</string>
     <string name="about_contributor_translation">Contributor Translation</string>
     <string name="about_license">LICENSE</string>
+    <string name="about_credits">Credits</string>
+    <string name="about_credits_archive_tune">Icon pipeline based on ArchiveTune (GPL-3.0) by Rukamori — github.com/rukamori</string>
     <string name="about_license_unknown">Unknown license</string>
     <string name="about_position_lead_dev">Eh?</string>
     <string name="about_position_developers">Developer | Team</string>
