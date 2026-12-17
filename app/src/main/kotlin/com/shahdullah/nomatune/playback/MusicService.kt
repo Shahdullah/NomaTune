@@ -254,6 +254,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.shahdullah.nomatune.constants.CustomThemeColorKey
 import com.shahdullah.nomatune.constants.DynamicThemeKey
+import com.shahdullah.nomatune.constants.UserXpKey
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
 import com.shahdullah.nomatune.ui.theme.ThemeSeedPalette
 import com.shahdullah.nomatune.ui.theme.ThemeSeedPaletteCodec
@@ -6526,24 +6527,49 @@ class MusicService :
         mediaMetadata: com.shahdullah.nomatune.models.MediaMetadata?,
     ): Long? {
         return try {
-            database.withTransaction {
-                if (song(mediaId).first() == null && mediaMetadata != null) {
-                    insert(mediaMetadata)
-                }
+            val eventId =
+                database.withTransaction {
+                    if (song(mediaId).first() == null && mediaMetadata != null) {
+                        insert(mediaMetadata)
+                    }
 
-                insert(
-                    Event(
-                        songId = mediaId,
-                        timestamp = LocalDateTime.now(),
-                        playTime = playTimeMs,
-                    ),
-                ).takeIf { it > 0L }
+                    insert(
+                        Event(
+                            songId = mediaId,
+                            timestamp = LocalDateTime.now(),
+                            playTime = playTimeMs,
+                        ),
+                    ).takeIf { it > 0L }
+                }
+            // A3: +10 stored XP only for a qualified listen (≥30s or half the
+            // song) — the same rule the XP count query uses.
+            if (eventId != null && isQualifiedPlay(playTimeMs, mediaId)) {
+                awardQualifiedPlayXp()
             }
+            eventId
         } catch (_: SQLException) {
             null
         } catch (throwable: Throwable) {
             reportException(throwable)
             null
+        }
+    }
+
+    /** Same rule as the XP query: ≥30s, or at least half the song's length. */
+    private suspend fun isQualifiedPlay(playTimeMs: Long, mediaId: String): Boolean {
+        if (playTimeMs >= 30_000L) return true
+        val durationS =
+            runCatching { song(mediaId).first()?.song?.duration ?: -1 }.getOrDefault(-1)
+        return durationS > 0 && playTimeMs >= durationS * 500L
+    }
+
+    /** Stored XP (A3): seed once from the qualified count, then +10 per play. */
+    private suspend fun awardQualifiedPlayXp() {
+        dataStore.edit { settings ->
+            val current = settings[UserXpKey]
+            settings[UserXpKey] =
+                if (current == null) database.getQualifiedPlayCount().first() * 10L
+                else current + 10L
         }
     }
 

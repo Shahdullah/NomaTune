@@ -172,6 +172,7 @@ import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.constants.LastLevelKey
 import com.shahdullah.nomatune.constants.UserAvatarKey
 import com.shahdullah.nomatune.constants.UserNameKey
+import com.shahdullah.nomatune.constants.UserXpKey
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
@@ -294,10 +295,21 @@ fun NomaTuneProfileSection(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    // XP comes from real listening only: a play counts when it ran ≥30s (or at
-    // least half the song), so skips and accidental taps give nothing. Every
-    // qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
-    val totalXp = qualifiedPlays * 10
+    val context = LocalContext.current
+    // Stored XP (A3): the DataStore keeps the running total so future streak
+    // and feature XP can be added on top. Seed once from the qualified count;
+    // if the count hasn't loaded yet the first play's award seeds it instead.
+    val storedXp by
+        remember {
+            context.dataStore.data.map { it[UserXpKey] }
+        }.collectAsState(initial = null)
+    LaunchedEffect(storedXp, qualifiedPlays) {
+        if (storedXp == null && qualifiedPlays > 0) {
+            context.dataStore.edit { it[UserXpKey] = qualifiedPlays.toLong() * 10L }
+        }
+    }
+    // Every qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
+    val totalXp = (storedXp ?: qualifiedPlays * 10L).toInt()
     val level = 1 + totalXp / 100
     val tier =
         when {
@@ -358,7 +370,6 @@ fun NomaTuneProfileSection(
     }
     var showBadges by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val defaultName = stringResource(R.string.user_card_name)
     val userName by
