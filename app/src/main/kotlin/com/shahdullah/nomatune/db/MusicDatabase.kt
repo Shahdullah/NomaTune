@@ -342,7 +342,7 @@ private class DatabaseCallback : RoomDatabase.Callback() {
  * Universal migration that properly handles schema changes for any source version.
  * Recreates tables with correct schema when needed to fix default value issues.
  */
-private class UniversalMigration(
+internal class UniversalMigration(
     private val context: Context,
     startVersion: Int,
     endVersion: Int,

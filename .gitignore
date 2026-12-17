@@ -2,3 +2,6 @@
 .kotlin/
 build/
 *.bak
+
+# build-dir symlinks created by the sandbox (build/ above only matches real dirs)
+build

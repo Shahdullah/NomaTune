@@ -77,6 +77,10 @@ jobs:
           TOGETHER_BEARER_TOKEN: ${{ secrets.TOGETHER_BEARER_TOKEN }}
           CANVAS_BEARER_TOKEN: ${{ secrets.CANVAS_BEARER_TOKEN }}
 
+      # The doc's step: run the unit tests (ProfileLevel XP/tier/badge maths, etc.).
+      - name: Run unit tests
+        run: ./gradlew testGmsMobileArm64DebugUnitTest --stacktrace
+
       # Delivered as a GitHub Release asset instead of an Actions artifact:
       # the account's Actions artifact storage quota is full, and release
       # assets are stored separately. Debug only — the release build takes

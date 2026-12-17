@@ -337,6 +337,11 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.room.ktx)
 
+    // Migration-test-only deps: assembleDebug never resolves them.
+    androidTestImplementation(libs.room.testing)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.junit)
+
     implementation(libs.apache.lang3)
 
     implementation(libs.hilt)
