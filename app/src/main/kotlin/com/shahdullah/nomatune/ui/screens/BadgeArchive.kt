@@ -75,6 +75,21 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -191,18 +206,36 @@ import kotlin.math.min
 
 /** One listening badge: display, unlock state, and progress toward it. */
 internal data class BadgeItem(
+    val id: String,
     val title: String,
     val desc: String,
     val unlocked: Boolean,
     val current: Int,
     val goal: Int,
     val icon: ImageVector,
+    val rarity: BadgeRarity,
+    val hidden: Boolean,
 )
 
 /** What a badge counts — evaluated against live stats in the profile section. */
-enum class BadgeMetric { TOTAL_PLAYS, LEVEL, PLAYS_THIS_MONTH }
+enum class BadgeMetric {
+    TOTAL_PLAYS,
+    LEVEL,
+    PLAYS_THIS_MONTH,
+    STREAK_DAYS,
+    DISTINCT_ARTISTS,
+    NEW_ARTIST_TODAY,
+    NIGHT_PLAYS,
+    DAWN_PLAYS,
+    ALBUM_COMPLETED,
+    MAX_SONG_PLAYS,
+    LIKED_SONGS,
+    LOCAL_PLAYLISTS,
+    DOWNLOADED_SONGS,
+    FEATURE,
+}
 
-/** Frame rarity for badge art (common / rare / epic — wired up in section C). */
+/** Frame rarity for badge art — common / rare / epic, with different frame colors. */
 enum class BadgeRarity { COMMON, RARE, EPIC }
 
 /** Plain badge definition — data, not UI, so it lives outside any composable. */
@@ -215,7 +248,16 @@ data class BadgeDef(
     val rarity: BadgeRarity,
     val goal: Int,
     val metric: BadgeMetric,
+    val hidden: Boolean = false,
 )
+
+/** Frame colour per rarity — the "different frame colors" from section C. */
+internal fun rarityFrameColor(rarity: BadgeRarity): Color =
+    when (rarity) {
+        BadgeRarity.COMMON -> Color(0xFF9AA0A6)
+        BadgeRarity.RARE -> Color(0xFF3B82F6)
+        BadgeRarity.EPIC -> Color(0xFFA855F7)
+    }
 
 /** Every badge in display order; groups follow first appearance. */
 val BadgeDefs: List<BadgeDef> =
@@ -232,6 +274,32 @@ val BadgeDefs: List<BadgeDef> =
         BadgeDef("level_30", R.string.badge_gold_name, R.string.badge_gold_desc, Icons.Filled.Star, R.string.badge_group_levels, BadgeRarity.EPIC, 30, BadgeMetric.LEVEL),
         BadgeDef("level_50", R.string.badge_platinum_name, R.string.badge_platinum_desc, Icons.Filled.Diamond, R.string.badge_group_levels, BadgeRarity.EPIC, 50, BadgeMetric.LEVEL),
         BadgeDef("month_30", R.string.badge_month_name, R.string.badge_month_desc, Icons.Filled.CalendarMonth, R.string.badge_group_month, BadgeRarity.RARE, 30, BadgeMetric.PLAYS_THIS_MONTH),
+        // Streak: consecutive local days with a qualified play (section C).
+        BadgeDef("streak_3", R.string.badge_streak3_name, R.string.badge_streak3_desc, Icons.Filled.LocalFireDepartment, R.string.badge_group_streak, BadgeRarity.COMMON, 3, BadgeMetric.STREAK_DAYS),
+        BadgeDef("streak_7", R.string.badge_streak7_name, R.string.badge_streak7_desc, Icons.Filled.LocalFireDepartment, R.string.badge_group_streak, BadgeRarity.COMMON, 7, BadgeMetric.STREAK_DAYS),
+        BadgeDef("streak_30", R.string.badge_streak30_name, R.string.badge_streak30_desc, Icons.Filled.LocalFireDepartment, R.string.badge_group_streak, BadgeRarity.RARE, 30, BadgeMetric.STREAK_DAYS),
+        BadgeDef("streak_100", R.string.badge_streak100_name, R.string.badge_streak100_desc, Icons.Filled.LocalFireDepartment, R.string.badge_group_streak, BadgeRarity.EPIC, 100, BadgeMetric.STREAK_DAYS, hidden = true),
+        // Discovery: different artists + a fresh artist on the day.
+        BadgeDef("artists_10", R.string.badge_artists10_name, R.string.badge_artists10_desc, Icons.Filled.Explore, R.string.badge_group_discovery, BadgeRarity.COMMON, 10, BadgeMetric.DISTINCT_ARTISTS),
+        BadgeDef("artists_50", R.string.badge_artists50_name, R.string.badge_artists50_desc, Icons.Filled.Explore, R.string.badge_group_discovery, BadgeRarity.RARE, 50, BadgeMetric.DISTINCT_ARTISTS),
+        BadgeDef("artists_100", R.string.badge_artists100_name, R.string.badge_artists100_desc, Icons.Filled.Explore, R.string.badge_group_discovery, BadgeRarity.EPIC, 100, BadgeMetric.DISTINCT_ARTISTS),
+        BadgeDef("new_artist_today", R.string.badge_newartist_name, R.string.badge_newartist_desc, Icons.Filled.NewReleases, R.string.badge_group_discovery, BadgeRarity.RARE, 1, BadgeMetric.NEW_ARTIST_TODAY, hidden = true),
+        // Time of day: night owls, early birds, full albums.
+        BadgeDef("night_owl", R.string.badge_nightowl_name, R.string.badge_nightowl_desc, Icons.Filled.Nightlight, R.string.badge_group_time, BadgeRarity.RARE, 3, BadgeMetric.NIGHT_PLAYS),
+        BadgeDef("early_bird", R.string.badge_earlybird_name, R.string.badge_earlybird_desc, Icons.Filled.WbSunny, R.string.badge_group_time, BadgeRarity.RARE, 3, BadgeMetric.DAWN_PLAYS),
+        BadgeDef("album_full", R.string.badge_albumfull_name, R.string.badge_albumfull_desc, Icons.Filled.Album, R.string.badge_group_time, BadgeRarity.RARE, 1, BadgeMetric.ALBUM_COMPLETED, hidden = true),
+        // Loyalty: one song, over and over.
+        BadgeDef("song_50", R.string.badge_loyalty_name, R.string.badge_loyalty_desc, Icons.Filled.Favorite, R.string.badge_group_loyalty, BadgeRarity.RARE, 50, BadgeMetric.MAX_SONG_PLAYS),
+        // Feature badges: first time each thing happens.
+        BadgeDef("feature_lyrics", R.string.badge_lyrics_name, R.string.badge_lyrics_desc, Icons.Filled.Lyrics, R.string.badge_group_feature, BadgeRarity.COMMON, 1, BadgeMetric.FEATURE),
+        BadgeDef("feature_download", R.string.badge_downloaded_name, R.string.badge_downloaded_desc, Icons.Filled.Download, R.string.badge_group_feature, BadgeRarity.COMMON, 1, BadgeMetric.DOWNLOADED_SONGS),
+        BadgeDef("feature_recognize", R.string.badge_recognize_name, R.string.badge_recognize_desc, Icons.Filled.GraphicEq, R.string.badge_group_feature, BadgeRarity.RARE, 1, BadgeMetric.FEATURE),
+        BadgeDef("feature_spotify", R.string.badge_spotify_name, R.string.badge_spotify_desc, Icons.Filled.LibraryMusic, R.string.badge_group_feature, BadgeRarity.RARE, 1, BadgeMetric.FEATURE),
+        BadgeDef("feature_lastfm", R.string.badge_lastfm_name, R.string.badge_lastfm_desc, Icons.Filled.Cloud, R.string.badge_group_feature, BadgeRarity.RARE, 1, BadgeMetric.FEATURE),
+        // Library: likes, playlists, downloads.
+        BadgeDef("liked_10", R.string.badge_liked10_name, R.string.badge_liked10_desc, Icons.Filled.FavoriteBorder, R.string.badge_group_library, BadgeRarity.COMMON, 10, BadgeMetric.LIKED_SONGS),
+        BadgeDef("playlists_5", R.string.badge_playlists5_name, R.string.badge_playlists5_desc, Icons.Filled.QueueMusic, R.string.badge_group_library, BadgeRarity.COMMON, 5, BadgeMetric.LOCAL_PLAYLISTS),
+        BadgeDef("downloads_100", R.string.badge_downloads100_name, R.string.badge_downloads100_desc, Icons.Filled.DownloadForOffline, R.string.badge_group_library, BadgeRarity.RARE, 100, BadgeMetric.DOWNLOADED_SONGS),
     )
 
 /** N-lobed scalloped "flower" shape used for badges. */

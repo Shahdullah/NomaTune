@@ -15,6 +15,7 @@ package com.shahdullah.nomatune.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shahdullah.nomatune.db.MusicDatabase
+import com.shahdullah.nomatune.ui.screens.ProfileLevel
 import com.shahdullah.nomatune.innertube.YouTube
 import com.shahdullah.nomatune.innertube.models.AlbumItem
 import com.shahdullah.nomatune.innertube.models.ArtistItem
@@ -23,6 +24,7 @@ import com.shahdullah.nomatune.innertube.utils.completed
 import com.shahdullah.nomatune.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,6 +66,48 @@ class AccountViewModel
             )
         }
     }
+
+    // ── Section C: badge statistics for the new badges ──────────────────────
+    val streakDays =
+        database.observeQualifiedPlayDays()
+            .map { ProfileLevel.currentStreakDays(it, java.time.LocalDate.now().toEpochDay()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val distinctArtistCount =
+        database.observeDistinctArtistCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val newArtistToday =
+        database.observeNewArtistToday()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val nightPlays =
+        database.observeNightPlayCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val dawnPlays =
+        database.observeDawnPlayCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val albumCompleted =
+        database.observeCompletedAlbumCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val maxSongPlays =
+        database.observeMaxSongPlayCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val likedSongCount =
+        database.observeLikedSongCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val localPlaylistCount =
+        database.observeLocalPlaylistCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val downloadedSongCount =
+        database.observeDownloadedSongCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** Songs played since the1st of the current month — shown on the card's recap side. */
     val playsThisMonth =

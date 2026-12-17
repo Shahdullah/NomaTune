@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawWithCache
@@ -173,10 +174,13 @@ import coil3.toBitmap
 import com.shahdullah.nomatune.LocalPlayerConnection
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.constants.DisableAnimationsKey
+import com.shahdullah.nomatune.constants.LastFMSessionKey
 import com.shahdullah.nomatune.constants.LastLevelKey
+import com.shahdullah.nomatune.constants.SpotifySpDcKey
 import com.shahdullah.nomatune.constants.UserAvatarKey
 import com.shahdullah.nomatune.constants.UserNameKey
 import com.shahdullah.nomatune.constants.UserXpKey
+import com.shahdullah.nomatune.ui.screens.musicrecognition.MusicRecognitionHistoryJsonKey
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
@@ -292,6 +296,18 @@ fun NomaTuneProfileSection(
     playsThisMonth: Int,
     persistedUnlocks: Set<String> = emptySet(),
     onBadgeUnlock: (String) -> Unit = {},
+    // Section C: badge statistics for the new streak/discovery/time/loyalty
+    // and library badges — all fed from AccountViewModel's Room flows.
+    streakDays: Int = 0,
+    distinctArtists: Int = 0,
+    newArtistToday: Int = 0,
+    nightPlays: Int = 0,
+    dawnPlays: Int = 0,
+    albumCompleted: Int = 0,
+    maxSongPlays: Int = 0,
+    likedCount: Int = 0,
+    localPlaylistCount: Int = 0,
+    downloadedCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -308,6 +324,19 @@ fun NomaTuneProfileSection(
             context.dataStore.edit { it[UserXpKey] = ProfileLevel.xpForPlays(qualifiedPlays).toLong() }
         }
     }
+    // Feature badges with live state (C): connected accounts and the music
+    // recognition history are read straight from the DataStore so users who
+    // already did these things earn the badge without re-doing them.
+    val liveFeatures by
+        remember {
+            context.dataStore.data.map { prefs ->
+                setOfNotNull(
+                    "feature_lastfm".takeIf { !prefs[LastFMSessionKey].isNullOrEmpty() },
+                    "feature_spotify".takeIf { !prefs[SpotifySpDcKey].isNullOrEmpty() },
+                    "feature_recognize".takeIf { !prefs[MusicRecognitionHistoryJsonKey].isNullOrEmpty() },
+                )
+            }
+        }.collectAsState(initial = emptySet())
     // Every qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
     // All math lives in ProfileLevel so unit tests can pin it down (B8).
     val totalXp = (storedXp ?: ProfileLevel.xpForPlays(qualifiedPlays).toLong()).toInt()
@@ -329,6 +358,18 @@ fun NomaTuneProfileSection(
             BadgeMetric.TOTAL_PLAYS -> totalPlays
             BadgeMetric.LEVEL -> level
             BadgeMetric.PLAYS_THIS_MONTH -> playsThisMonth
+            BadgeMetric.STREAK_DAYS -> streakDays
+            BadgeMetric.DISTINCT_ARTISTS -> distinctArtists
+            BadgeMetric.NEW_ARTIST_TODAY -> newArtistToday
+            BadgeMetric.NIGHT_PLAYS -> nightPlays
+            BadgeMetric.DAWN_PLAYS -> dawnPlays
+            BadgeMetric.ALBUM_COMPLETED -> albumCompleted
+            BadgeMetric.MAX_SONG_PLAYS -> maxSongPlays
+            BadgeMetric.LIKED_SONGS -> likedCount
+            BadgeMetric.LOCAL_PLAYLISTS -> localPlaylistCount
+            BadgeMetric.DOWNLOADED_SONGS -> downloadedCount
+            BadgeMetric.FEATURE ->
+                if (def.id in persistedUnlocks || def.id in liveFeatures) 1 else 0
         }
     val badgeGroups: List<Pair<String, List<BadgeItem>>> =
         BadgeDefs.groupBy { it.groupRes }.map { (groupRes, defs) ->
@@ -337,13 +378,19 @@ fun NomaTuneProfileSection(
                     val current = metricValue(def)
                     val done = ProfileLevel.badgeUnlocked(current, def.goal)
                     if (done) computedUnlocked += def.id
+                    val unlocked = done || def.id in persistedUnlocks
+                    // Hidden badges stay "???" until they are earned (section C).
+                    val hidden = def.hidden && !unlocked
                     BadgeItem(
-                        title = stringResource(def.nameRes),
-                        desc = stringResource(def.descRes),
-                        unlocked = done || def.id in persistedUnlocks,
+                        id = def.id,
+                        title = if (hidden) stringResource(R.string.badge_hidden_name) else stringResource(def.nameRes),
+                        desc = if (hidden) stringResource(R.string.badge_hidden_desc) else stringResource(def.descRes),
+                        unlocked = unlocked,
                         current = current,
                         goal = def.goal,
-                        icon = def.icon,
+                        icon = if (hidden) Icons.Filled.HelpOutline else def.icon,
+                        rarity = def.rarity,
+                        hidden = hidden,
                     )
                 }
         }

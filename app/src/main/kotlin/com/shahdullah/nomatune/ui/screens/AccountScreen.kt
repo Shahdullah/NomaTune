@@ -74,6 +74,17 @@ fun AccountScreen(
     val qualifiedPlays by viewModel.qualifiedPlays.collectAsState()
     val playsThisMonth by viewModel.playsThisMonth.collectAsState()
     val badgeUnlocks by viewModel.badgeUnlocks.collectAsState()
+    // Section C badge statistics.
+    val streakDays by viewModel.streakDays.collectAsState()
+    val distinctArtistCount by viewModel.distinctArtistCount.collectAsState()
+    val newArtistToday by viewModel.newArtistToday.collectAsState()
+    val nightPlays by viewModel.nightPlays.collectAsState()
+    val dawnPlays by viewModel.dawnPlays.collectAsState()
+    val albumCompleted by viewModel.albumCompleted.collectAsState()
+    val maxSongPlays by viewModel.maxSongPlays.collectAsState()
+    val likedSongCount by viewModel.likedSongCount.collectAsState()
+    val localPlaylistCount by viewModel.localPlaylistCount.collectAsState()
+    val downloadedSongCount by viewModel.downloadedSongCount.collectAsState()
     val selectedContentType by viewModel.selectedContentType.collectAsState()
 
     LazyVerticalGrid(
@@ -90,6 +101,16 @@ fun AccountScreen(
                 playsThisMonth = playsThisMonth,
                 persistedUnlocks = badgeUnlocks.toSet(),
                 onBadgeUnlock = viewModel::unlockBadge,
+                streakDays = streakDays,
+                distinctArtists = distinctArtistCount,
+                newArtistToday = newArtistToday,
+                nightPlays = nightPlays,
+                dawnPlays = dawnPlays,
+                albumCompleted = albumCompleted,
+                maxSongPlays = maxSongPlays,
+                likedCount = likedSongCount,
+                localPlaylistCount = localPlaylistCount,
+                downloadedCount = downloadedSongCount,
             )
         }
 

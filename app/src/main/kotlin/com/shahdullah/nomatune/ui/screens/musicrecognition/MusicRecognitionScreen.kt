@@ -879,7 +879,7 @@ private data class RecognitionHistoryCollection(
     val items: List<RecognitionHistoryItem>,
 )
 
-private val MusicRecognitionHistoryJsonKey = stringPreferencesKey("musicRecognitionHistoryJson")
+internal val MusicRecognitionHistoryJsonKey = stringPreferencesKey("musicRecognitionHistoryJson")
 private const val MusicRecognitionHistoryLimit = 50
 
 private val MusicRecognitionHistoryJson =
