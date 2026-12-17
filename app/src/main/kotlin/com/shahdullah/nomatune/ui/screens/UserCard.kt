@@ -345,10 +345,11 @@ fun NomaTuneProfileSection(
                 prefs[PinnedBadgesKey].orEmpty().split(',').filter { it.isNotEmpty() }
             }
         }.collectAsState(initial = emptyList())
+    val pinScope = rememberCoroutineScope()
     fun togglePin(id: String) {
         val current = pinnedIds
         val next = if (id in current) current - id else (current + id).takeLast(3)
-        context.dataStore.edit { it[PinnedBadgesKey] = next.joinToString(",") }
+        pinScope.launch { context.dataStore.edit { it[PinnedBadgesKey] = next.joinToString(",") } }
     }
     // Every qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
     // All math lives in ProfileLevel so unit tests can pin it down (B8).
