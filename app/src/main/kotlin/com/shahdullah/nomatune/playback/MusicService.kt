@@ -1057,7 +1057,7 @@ class MusicService :
                 // First time lyrics come up counts as the "lyrics viewed"
                 // feature badge (section C); the insert is IGNORE so repeat
                 // toggles are a no-op once it is earned.
-                database.query {
+                database.withTransaction {
                     insertBadgeUnlock(
                         com.shahdullah.nomatune.db.entities.BadgeUnlock(
                             "feature_lyrics",
