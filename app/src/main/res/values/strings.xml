@@ -1346,8 +1346,9 @@
     <string name="badge_playlists5_desc">Create 5 playlists</string>
     <string name="badge_downloads100_name">Archive Keeper</string>
     <string name="badge_downloads100_desc">Download 100 songs</string>
-    <string name="badge_hidden_name">???</string>
-    <string name="badge_hidden_desc">???</string>
+    <!-- Leading '?' would parse as a theme-attribute reference; escape it. -->
+    <string name="badge_hidden_name">\?\?\?</string>
+    <string name="badge_hidden_desc">\?\?\?</string>
     <string name="user_card_pin">Pin to card</string>
     <string name="user_card_unpin">Unpin</string>
     <string name="user_card_archive_title">Badge archive</string>
