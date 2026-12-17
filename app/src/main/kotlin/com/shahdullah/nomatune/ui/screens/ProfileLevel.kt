@@ -46,6 +46,23 @@ object ProfileLevel {
 
     /** Badge unlock threshold: current progress reaches the goal. */
     fun badgeUnlocked(current: Int, goal: Int): Boolean = current >= goal
+
+    /**
+     * Consecutive-day streak over local-day ordinals (`LocalDate.toEpochDay()`,
+     * newest first). A day without a play today still counts through yesterday,
+     * so the streak only breaks once a full day is missed.
+     */
+    fun currentStreakDays(playDaysDesc: List<Long>, todayEpochDay: Long): Int {
+        var expected = todayEpochDay
+        if (playDaysDesc.firstOrNull() != expected) expected -= 1
+        var streak = 0
+        for (day in playDaysDesc) {
+            if (day != expected) break
+            streak++
+            expected--
+        }
+        return streak
+    }
 }
 
 /** Card tier shown next to the level — driven by [ProfileLevel.tierForLevel]. */

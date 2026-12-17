@@ -73,4 +73,17 @@ class ProfileLevelTest {
         assertTrue(ProfileLevel.badgeUnlocked(100, 100))
         assertTrue(ProfileLevel.badgeUnlocked(250, 100))
     }
+
+    @Test
+    fun currentStreakDays_countsBackFromTodayOrYesterday() {
+        val today = 20_000L
+        // Nothing played yet today: yesterday keeps the streak alive.
+        assertEquals(4, ProfileLevel.currentStreakDays(listOf(19_999L, 19_998L, 19_997L, 19_996L), today))
+        // Played today and the days before it.
+        assertEquals(3, ProfileLevel.currentStreakDays(listOf(today, today - 1, today - 2), today))
+        // A gap breaks the streak even if older days exist.
+        assertEquals(1, ProfileLevel.currentStreakDays(listOf(today, today - 2, today - 3), today))
+        assertEquals(0, ProfileLevel.currentStreakDays(listOf(today - 5, today - 6), today))
+        assertEquals(0, ProfileLevel.currentStreakDays(emptyList(), today))
+    }
 }

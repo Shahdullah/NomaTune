@@ -626,6 +626,104 @@ interface DatabaseDao {
     @Query("SELECT COUNT(1) FROM event WHERE timestamp >= :fromTimestamp")
     fun getPlaysSince(fromTimestamp: Long): Flow<Int>
 
+    // ── Section C: badge statistics ─────────────────────────────────────────
+    // All "day" values are local calendar-day ordinals (days since epoch),
+    // matching LocalDate.toEpochDay() so streak maths stays in one place.
+
+    /** Local days with at least one qualified play, newest first (streak badges). */
+    @Query(
+        """SELECT DISTINCT CAST(strftime('%s', e.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400 AS day
+            FROM event e
+            LEFT JOIN song s ON s.id = e.songId
+            WHERE e.playTime >= 30000
+               OR (s.duration > 0 AND e.playTime >= s.duration * 500)
+            ORDER BY day DESC""",
+    )
+    fun observeQualifiedPlayDays(): Flow<List<Long>>
+
+    /** Different artists across the qualified listening history (Discovery badges). */
+    @Query(
+        """SELECT COUNT(DISTINCT sa.artistId)
+            FROM event e
+            LEFT JOIN song s ON s.id = e.songId
+            JOIN song_artist_map sa ON sa.songId = e.songId
+            WHERE e.playTime >= 30000
+               OR (s.duration > 0 AND e.playTime >= s.duration * 500)""",
+    )
+    fun observeDistinctArtistCount(): Flow<Int>
+
+    /** Artists with their first qualified play today and nothing before (new-artist badge). */
+    @Query(
+        """SELECT COUNT(1) FROM (
+                SELECT sa.artistId
+                FROM event e
+                JOIN song_artist_map sa ON sa.songId = e.songId
+                WHERE e.playTime >= 30000
+                   OR (e.songId IN (SELECT id FROM song WHERE duration > 0) AND e.playTime >= (SELECT duration FROM song WHERE id = e.songId) * 500)
+                  AND CAST(strftime('%s', e.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+                      = CAST(strftime('%s', 'now', 'localtime') AS INTEGER) / 86400
+                EXCEPT
+                SELECT sa2.artistId
+                FROM event e2
+                JOIN song_artist_map sa2 ON sa2.songId = e2.songId
+                WHERE e2.playTime >= 30000
+                   OR (e2.songId IN (SELECT id FROM song WHERE duration > 0) AND e2.playTime >= (SELECT duration FROM song WHERE id = e2.songId) * 500)
+                  AND CAST(strftime('%s', e2.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+                      < CAST(strftime('%s', 'now', 'localtime') AS INTEGER) / 86400
+            )""",
+    )
+    fun observeNewArtistToday(): Flow<Int>
+
+    /** Qualified plays in the small hours, 00:00–03:59 local (Night Owl). */
+    @Query(
+        """SELECT COUNT(1) FROM event e
+            LEFT JOIN song s ON s.id = e.songId
+            WHERE (e.playTime >= 30000 OR (s.duration > 0 AND e.playTime >= s.duration * 500))
+              AND CAST(strftime('%H', e.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) < 4""",
+    )
+    fun observeNightPlayCount(): Flow<Int>
+
+    /** Qualified plays before6am but not in the night-owl window, 04:00–05:59 (Early Bird). */
+    @Query(
+        """SELECT COUNT(1) FROM event e
+            LEFT JOIN song s ON s.id = e.songId
+            WHERE (e.playTime >= 30000 OR (s.duration > 0 AND e.playTime >= s.duration * 500))
+              AND CAST(strftime('%H', e.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) BETWEEN 4 AND 5""",
+    )
+    fun observeDawnPlayCount(): Flow<Int>
+
+    /** Albums where every track got a qualified play on the same local day (full-album badge). */
+    @Query(
+        """SELECT COUNT(1) FROM (
+                SELECT sa.albumId
+                FROM event e
+                LEFT JOIN song s ON s.id = e.songId
+                JOIN song_album_map sa ON sa.songId = e.songId
+                WHERE e.playTime >= 30000
+                   OR (s.duration > 0 AND e.playTime >= s.duration * 500)
+                GROUP BY sa.albumId, CAST(strftime('%s', e.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+                HAVING COUNT(DISTINCT sa.songId) =
+                       (SELECT COUNT(1) FROM song_album_map t WHERE t.albumId = sa.albumId)
+            )""",
+    )
+    fun observeCompletedAlbumCount(): Flow<Int>
+
+    /** Lifetime plays of the most-played song (Loyalty badge). */
+    @Query("SELECT IFNULL(MAX(t), 0) FROM (SELECT SUM(count) AS t FROM playCount GROUP BY song)")
+    fun observeMaxSongPlayCount(): Flow<Int>
+
+    /** Songs the user has liked (Library badge). */
+    @Query("SELECT COUNT(1) FROM song WHERE liked = 1")
+    fun observeLikedSongCount(): Flow<Int>
+
+    /** Local user playlists (Library badge). */
+    @Query("SELECT COUNT(1) FROM playlist WHERE bookmarkedAt IS NOT NULL")
+    fun observeLocalPlaylistCount(): Flow<Int>
+
+    /** Downloaded songs (Library + feature badge). */
+    @Query("SELECT COUNT(1) FROM song WHERE dateDownload IS NOT NULL")
+    fun observeDownloadedSongCount(): Flow<Int>
+
     @Query("SELECT sum(count) from playCount WHERE song = :songId AND year = :year")
     fun getPlayCountByYear(
         songId: String?,
