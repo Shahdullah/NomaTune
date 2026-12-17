@@ -190,22 +190,22 @@ import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /* ── Holographic palette ─────────────────────────────────────────────── */
-internal private val InkDark = Color(0xFF211E33)
-internal private val InkMuted = Color(0xFF5C5872)
-internal private val TealAccent = Color(0xFF1F9C8E)
-internal private val PillDark = Color(0xFF232038)
-internal private val CardBase = Color(0xFFFBF9FF)
+internal val InkDark = Color(0xFF211E33)
+internal val InkMuted = Color(0xFF5C5872)
+internal val TealAccent = Color(0xFF1F9C8E)
+internal val PillDark = Color(0xFF232038)
+internal val CardBase = Color(0xFFFBF9FF)
 
-internal private val TilePink = Color(0xFFF9DCE7)
-internal private val TilePinkInk = Color(0xFFB02A57)
-internal private val TileGreen = Color(0xFFD9F3E4)
-internal private val TileGreenInk = Color(0xFF1E8E5A)
-internal private val TileYellow = Color(0xFFFBF1CB)
-internal private val TileYellowInk = Color(0xFFA67C00)
-internal private val TilePurple = Color(0xFFE9DFFB)
-internal private val TilePurpleInk = Color(0xFF6B4BC9)
+internal val TilePink = Color(0xFFF9DCE7)
+internal val TilePinkInk = Color(0xFFB02A57)
+internal val TileGreen = Color(0xFFD9F3E4)
+internal val TileGreenInk = Color(0xFF1E8E5A)
+internal val TileYellow = Color(0xFFFBF1CB)
+internal val TileYellowInk = Color(0xFFA67C00)
+internal val TilePurple = Color(0xFFE9DFFB)
+internal val TilePurpleInk = Color(0xFF6B4BC9)
 
-internal private val FoilColors =
+internal val FoilColors =
     listOf(
         Color(0xFFFFD9EE),
         Color(0xFFE6DAFF),
@@ -214,8 +214,8 @@ internal private val FoilColors =
         Color(0xFFD9EDFF),
     )
 
-internal private const val MaxYawDegrees = 16f
-internal private const val MaxPitchDegrees = 13f
+internal const val MaxYawDegrees = 16f
+internal const val MaxPitchDegrees = 13f
 /** Gentle device-tilt (accelerometer) so the card follows the phone. The sensor
  *  is registered only while the card's screen is resumed (lifecycle-aware) and
  *  stays off entirely when the app's animation setting disables motion (A5). */
