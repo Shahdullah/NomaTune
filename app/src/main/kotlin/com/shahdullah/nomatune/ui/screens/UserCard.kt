@@ -189,7 +189,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
-/* ── Orion-style palette ─────────────────────────────────────────────── */
+/* ── Holographic palette ─────────────────────────────────────────────── */
 internal private val InkDark = Color(0xFF211E33)
 internal private val InkMuted = Color(0xFF5C5872)
 internal private val TealAccent = Color(0xFF1F9C8E)
@@ -278,7 +278,7 @@ internal fun rememberDeviceTilt(): Pair<Float, Float> {
     return yaw to pitch
 }
 /**
- * Full Orion-style profile showcase: the holographic pilot card (tilts with
+ * Profile showcase: the holographic pilot card (tilts with
  * phone + finger, tap to flip to the badge side), hint caption, pastel 2×2
  * stat tiles and the wavy badge-collection panel.
  */
@@ -744,7 +744,7 @@ fun NomaTuneProfileSection(
                 fill = songAccent.firstOrNull() ?: scheme.primary,
                 track = scheme.onSurfaceVariant.copy(alpha = 0.25f),
             )
-            // Orion-style medallion row: the badges YOU hold come first, locked
+            // Medallion row: the badges YOU hold come first, locked
             // ones fill the remaining slots.
             Row(
                 modifier = Modifier.padding(top = 6.dp),
@@ -773,7 +773,7 @@ fun NomaTuneProfileSection(
                                 modifier = Modifier.size(26.dp),
                             )
                         }
-                        // Orion's rule: only locked badges with progress wear
+                        // Only locked badges with progress wear
                         // the wavy ring.
                         if (!item.unlocked) {
                             BadgeSnakeRing(
@@ -891,4 +891,4 @@ private fun StatTile(
     }
 }
 
-/* ── Wavy progress bar (Orion squiggle) ──────────────────────────────── */
+/* ── Wavy progress bar ──────────────────────────────── */

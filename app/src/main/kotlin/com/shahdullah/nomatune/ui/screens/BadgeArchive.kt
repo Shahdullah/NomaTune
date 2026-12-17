@@ -234,7 +234,7 @@ val BadgeDefs: List<BadgeDef> =
         BadgeDef("month_30", R.string.badge_month_name, R.string.badge_month_desc, Icons.Filled.CalendarMonth, R.string.badge_group_month, BadgeRarity.RARE, 30, BadgeMetric.PLAYS_THIS_MONTH),
     )
 
-/** N-lobed scalloped "flower" shape used for badges, like Orion's. */
+/** N-lobed scalloped "flower" shape used for badges. */
 internal class ScallopShape(
     private val lobes: Int = 12,
     private val depth: Float = 0.055f,
@@ -261,8 +261,7 @@ internal class ScallopShape(
     }
 }
 /**
- * Thin progress line — Material3's wavy indicator, the exact same API Orion
- * uses for its loader snake (flowing damped wave, animated by the framework).
+ * Thin progress line — Material3's wavy indicator, (flowing damped wave, animated by the framework).
  */
 @Composable
 internal fun ThinProgress(
@@ -302,7 +301,7 @@ private fun BadgeChip(
     }
 }
 /**
- * Badges sheet opened by the card's "→" button — Orion-style Material3 card grid:
+ * Badges sheet opened by the card's "→" button — Material3 card grid:
  * every listening badge as a tonal card with its unlock state.
  */
 @Composable
@@ -374,7 +373,7 @@ private fun BadgeDialog(
         }
     }
 }
-/** One badge as a rounded tonal Material3 card (Orion quest-card style). */
+/** One badge as a rounded tonal Material3 card. */
 @Composable
 private fun BadgeCard(
     title: String,
@@ -448,7 +447,7 @@ private fun BadgeCard(
     }
 }
 /**
- * Orion-style badge archive sheet: title + count pill, subtitle, thin line,
+ * Badge archive sheet: title + count pill, subtitle, thin line,
  * featured "next badge" card, then themed sections of 々 medallions with
  * lock/check chips. Colors follow the current theme (and song).
  */
@@ -462,7 +461,7 @@ internal fun BadgeArchiveSheet(
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val unlockedCount = badgeDefs.count { it.unlocked }
-    // Orion's spotlight: opens on the next badge worth chasing; tapping any
+    // Spotlight: opens on the next badge worth chasing; tapping any
     // badge takes it over and the page jumps up so the info is in view.
     var focusTitle by remember {
         mutableStateOf((badgeDefs.firstOrNull { !it.unlocked } ?: badgeDefs.last()).title)
@@ -523,7 +522,7 @@ internal fun BadgeArchiveSheet(
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Orion's spotlight: the focused badge, large — what it is, how to
+            // Spotlight: the focused badge, large — what it is, how to
             // earn it and how far along the pilot is.
             AnimatedContent(
                 targetState = featured.title,
@@ -675,7 +674,7 @@ internal fun BadgeArchiveSheet(
                                             modifier = Modifier.size(28.dp),
                                         )
                                     }
-                                    // Orion's rule: only locked badges with
+                                    // Only locked badges with
                                     // progress wear the wavy ring.
                                     if (!item.unlocked) {
                                         BadgeSnakeRing(
@@ -735,9 +734,9 @@ internal fun BadgeArchiveSheet(
     }
 }
 /**
- * Orion's badge ring — Material3's CircularWavyProgressIndicator, the exact
- * API Orion's Medal uses: a wavy circle whose filled arc is the progress.
- * Only locked badges with progress get one (Orion's rule).
+ * Badge progress ring — Material3's CircularWavyProgressIndicator: a wavy
+ * circle whose filled arc is the progress. Only locked badges with progress
+ * get one.
  */
 @Composable
 internal fun BadgeSnakeRing(
