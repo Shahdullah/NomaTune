@@ -602,6 +602,18 @@ interface DatabaseDao {
     @Query("SELECT COUNT(1) FROM event")
     fun getTotalPlays(): Flow<Int>
 
+    /**
+     * Plays worth XP: at least 30 seconds, or half the song's length when the
+     * duration is known. Skips and accidental taps never reach this count.
+     */
+    @Query(
+        """SELECT COUNT(1) FROM event e
+            LEFT JOIN song s ON s.id = e.songId
+            WHERE e.playTime >= 30000
+               OR (s.duration > 0 AND e.playTime >= s.duration * 500)""",
+    )
+    fun getQualifiedPlayCount(): Flow<Int>
+
     /** Songs played since a timestamp (used by the Pilot card's monthly recap). */
     @Query("SELECT COUNT(1) FROM event WHERE timestamp >= :fromTimestamp")
     fun getPlaysSince(fromTimestamp: Long): Flow<Int>

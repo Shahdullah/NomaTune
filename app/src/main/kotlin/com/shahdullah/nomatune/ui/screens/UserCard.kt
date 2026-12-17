@@ -287,13 +287,15 @@ fun NomaTuneProfileSection(
     albumCount: Int,
     artistCount: Int,
     totalPlays: Int,
+    qualifiedPlays: Int = totalPlays,
     playsThisMonth: Int,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    // XP comes from real listening: every played song is worth 10 XP and every
-    // 100 XP (10 songs) is a new level — the card actually works as you listen.
-    val totalXp = totalPlays * 10
+    // XP comes from real listening only: a play counts when it ran ≥30s (or at
+    // least half the song), so skips and accidental taps give nothing. Every
+    // qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
+    val totalXp = qualifiedPlays * 10
     val level = 1 + totalXp / 100
     val tier =
         when {

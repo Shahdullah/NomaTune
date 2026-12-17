@@ -47,6 +47,11 @@ class AccountViewModel
         database.getTotalPlays()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    /** Only real listens (≥30s or half the song) count toward XP. */
+    val qualifiedPlays =
+        database.getQualifiedPlayCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /** Songs played since the1st of the current month — shown on the card's recap side. */
     val playsThisMonth =
         database.getPlaysSince(
