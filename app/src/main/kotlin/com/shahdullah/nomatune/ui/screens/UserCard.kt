@@ -305,61 +305,48 @@ fun NomaTuneProfileSection(
         }.collectAsState(initial = null)
     LaunchedEffect(storedXp, qualifiedPlays) {
         if (storedXp == null && qualifiedPlays > 0) {
-            context.dataStore.edit { it[UserXpKey] = qualifiedPlays.toLong() * 10L }
+            context.dataStore.edit { it[UserXpKey] = ProfileLevel.xpForPlays(qualifiedPlays).toLong() }
         }
     }
     // Every qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
-    val totalXp = (storedXp ?: qualifiedPlays * 10L).toInt()
-    val level = 1 + totalXp / 100
+    // All math lives in ProfileLevel so unit tests can pin it down (B8).
+    val totalXp = (storedXp ?: ProfileLevel.xpForPlays(qualifiedPlays).toLong()).toInt()
+    val level = ProfileLevel.levelForXp(totalXp)
     val tier =
-        when {
-            level >= 50 -> stringResource(R.string.tier_platinum)
-            level >= 30 -> stringResource(R.string.tier_gold)
-            level >= 10 -> stringResource(R.string.tier_silver)
-            else -> stringResource(R.string.tier_bronze)
-        }
-    // Listening badges — unlock by playing songs and leveling up. Every unlock
-    // is written to badge_unlock so it stays earned forever (A2).
-    val computedUnlocked = mutableSetOf<String>()
-    fun badge(
-        id: String,
-        title: String,
-        desc: String,
-        goal: Int,
-        current: Int,
-        icon: ImageVector,
-    ): BadgeItem {
-        val done = current >= goal
-        if (done) computedUnlocked += id
-        return BadgeItem(title, desc, done || id in persistedUnlocks, current, goal, icon)
-    }
-    val badgeGroups: List<Pair<String, List<BadgeItem>>> =
-        listOf(
-            stringResource(R.string.badge_group_first) to
-                listOf(
-                    badge("first_play", stringResource(R.string.badge_first_name), stringResource(R.string.badge_first_desc), 1, totalPlays, Icons.Filled.MusicNote),
-                    badge("warm_up", stringResource(R.string.badge_warm_name), stringResource(R.string.badge_warm_desc), 5, totalPlays, Icons.Filled.Whatshot),
-                    badge("ten_plays", stringResource(R.string.badge_ten_name), stringResource(R.string.badge_ten_desc), 10, totalPlays, Icons.Filled.Filter9Plus),
-                ),
-            stringResource(R.string.badge_group_marathon) to
-                listOf(
-                    badge("fifty_plays", stringResource(R.string.badge_fifty_name), stringResource(R.string.badge_fifty_desc), 50, totalPlays, Icons.Filled.Speed),
-                    badge("hundred_plays", stringResource(R.string.badge_hundred_name), stringResource(R.string.badge_hundred_desc), 100, totalPlays, Icons.Filled.MilitaryTech),
-                    badge("plays_250", stringResource(R.string.badge_big_name), stringResource(R.string.badge_big_desc), 250, totalPlays, Icons.Filled.FitnessCenter),
-                    badge("plays_500", stringResource(R.string.badge_unstoppable_name), stringResource(R.string.badge_unstoppable_desc), 500, totalPlays, Icons.Filled.RocketLaunch),
-                    badge("plays_1000", stringResource(R.string.badge_legend_name), stringResource(R.string.badge_legend_desc), 1000, totalPlays, Icons.Filled.EmojiEvents),
-                ),
-            stringResource(R.string.badge_group_levels) to
-                listOf(
-                    badge("level_10", stringResource(R.string.badge_silver_name), stringResource(R.string.badge_silver_desc), 10, level, Icons.Filled.Hearing),
-                    badge("level_30", stringResource(R.string.badge_gold_name), stringResource(R.string.badge_gold_desc), 30, level, Icons.Filled.Star),
-                    badge("level_50", stringResource(R.string.badge_platinum_name), stringResource(R.string.badge_platinum_desc), 50, level, Icons.Filled.Diamond),
-                ),
-            stringResource(R.string.badge_group_month) to
-                listOf(
-                    badge("month_30", stringResource(R.string.badge_month_name), stringResource(R.string.badge_month_desc), 30, playsThisMonth, Icons.Filled.CalendarMonth),
-                ),
+        stringResource(
+            when (ProfileLevel.tierForLevel(level)) {
+                Tier.PLATINUM -> R.string.tier_platinum
+                Tier.GOLD -> R.string.tier_gold
+                Tier.SILVER -> R.string.tier_silver
+                Tier.BRONZE -> R.string.tier_bronze
+            },
         )
+    // Listening badges come from the plain BadgeDefs list (B8); every new
+    // unlock is written to badge_unlock so it stays earned forever (A2).
+    val computedUnlocked = mutableSetOf<String>()
+    fun metricValue(def: BadgeDef): Int =
+        when (def.metric) {
+            BadgeMetric.TOTAL_PLAYS -> totalPlays
+            BadgeMetric.LEVEL -> level
+            BadgeMetric.PLAYS_THIS_MONTH -> playsThisMonth
+        }
+    val badgeGroups: List<Pair<String, List<BadgeItem>>> =
+        BadgeDefs.groupBy { it.groupRes }.map { (groupRes, defs) ->
+            stringResource(groupRes) to
+                defs.map { def ->
+                    val current = metricValue(def)
+                    val done = ProfileLevel.badgeUnlocked(current, def.goal)
+                    if (done) computedUnlocked += def.id
+                    BadgeItem(
+                        title = stringResource(def.nameRes),
+                        desc = stringResource(def.descRes),
+                        unlocked = done || def.id in persistedUnlocks,
+                        current = current,
+                        goal = def.goal,
+                        icon = def.icon,
+                    )
+                }
+        }
     val badgeDefs = badgeGroups.flatMap { it.second }
     val badgesUnlocked = badgeDefs.count { it.unlocked }
     // Persist every freshly earned unlock — once in badge_unlock, forever.

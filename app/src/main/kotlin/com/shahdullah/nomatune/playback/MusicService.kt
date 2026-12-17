@@ -255,6 +255,7 @@ import coil3.toBitmap
 import com.shahdullah.nomatune.constants.CustomThemeColorKey
 import com.shahdullah.nomatune.constants.DynamicThemeKey
 import com.shahdullah.nomatune.constants.UserXpKey
+import com.shahdullah.nomatune.ui.screens.ProfileLevel
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
 import com.shahdullah.nomatune.ui.theme.ThemeSeedPalette
 import com.shahdullah.nomatune.ui.theme.ThemeSeedPaletteCodec
@@ -6542,13 +6543,13 @@ class MusicService :
         }
     }
 
-    /** Same rule as the XP query: ≥30s, or at least half the song's length. */
+    /** Same rule as the XP query — one source of truth in ProfileLevel (B8). */
     private suspend fun isQualifiedPlay(playTimeMs: Long, mediaId: String): Boolean {
         if (playTimeMs >= 30_000L) return true
         val durationS =
             runCatching { database.song(mediaId).first()?.song?.duration ?: -1 }
                 .getOrDefault(-1)
-        return durationS > 0 && playTimeMs >= durationS * 500L
+        return ProfileLevel.isQualifiedPlay(playTimeMs, durationS)
     }
 
     /** Stored XP (A3): seed once from the qualified count, then +10 per play. */

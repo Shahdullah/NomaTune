@@ -198,6 +198,42 @@ internal data class BadgeItem(
     val goal: Int,
     val icon: ImageVector,
 )
+
+/** What a badge counts — evaluated against live stats in the profile section. */
+enum class BadgeMetric { TOTAL_PLAYS, LEVEL, PLAYS_THIS_MONTH }
+
+/** Frame rarity for badge art (common / rare / epic — wired up in section C). */
+enum class BadgeRarity { COMMON, RARE, EPIC }
+
+/** Plain badge definition — data, not UI, so it lives outside any composable. */
+data class BadgeDef(
+    val id: String,
+    val nameRes: Int,
+    val descRes: Int,
+    val icon: ImageVector,
+    val groupRes: Int,
+    val rarity: BadgeRarity,
+    val goal: Int,
+    val metric: BadgeMetric,
+)
+
+/** Every badge in display order; groups follow first appearance. */
+val BadgeDefs: List<BadgeDef> =
+    listOf(
+        BadgeDef("first_play", R.string.badge_first_name, R.string.badge_first_desc, Icons.Filled.MusicNote, R.string.badge_group_first, BadgeRarity.COMMON, 1, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("warm_up", R.string.badge_warm_name, R.string.badge_warm_desc, Icons.Filled.Whatshot, R.string.badge_group_first, BadgeRarity.COMMON, 5, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("ten_plays", R.string.badge_ten_name, R.string.badge_ten_desc, Icons.Filled.Filter9Plus, R.string.badge_group_first, BadgeRarity.COMMON, 10, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("fifty_plays", R.string.badge_fifty_name, R.string.badge_fifty_desc, Icons.Filled.Speed, R.string.badge_group_marathon, BadgeRarity.RARE, 50, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("hundred_plays", R.string.badge_hundred_name, R.string.badge_hundred_desc, Icons.Filled.MilitaryTech, R.string.badge_group_marathon, BadgeRarity.RARE, 100, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("plays_250", R.string.badge_big_name, R.string.badge_big_desc, Icons.Filled.FitnessCenter, R.string.badge_group_marathon, BadgeRarity.RARE, 250, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("plays_500", R.string.badge_unstoppable_name, R.string.badge_unstoppable_desc, Icons.Filled.RocketLaunch, R.string.badge_group_marathon, BadgeRarity.EPIC, 500, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("plays_1000", R.string.badge_legend_name, R.string.badge_legend_desc, Icons.Filled.EmojiEvents, R.string.badge_group_marathon, BadgeRarity.EPIC, 1000, BadgeMetric.TOTAL_PLAYS),
+        BadgeDef("level_10", R.string.badge_silver_name, R.string.badge_silver_desc, Icons.Filled.Hearing, R.string.badge_group_levels, BadgeRarity.RARE, 10, BadgeMetric.LEVEL),
+        BadgeDef("level_30", R.string.badge_gold_name, R.string.badge_gold_desc, Icons.Filled.Star, R.string.badge_group_levels, BadgeRarity.EPIC, 30, BadgeMetric.LEVEL),
+        BadgeDef("level_50", R.string.badge_platinum_name, R.string.badge_platinum_desc, Icons.Filled.Diamond, R.string.badge_group_levels, BadgeRarity.EPIC, 50, BadgeMetric.LEVEL),
+        BadgeDef("month_30", R.string.badge_month_name, R.string.badge_month_desc, Icons.Filled.CalendarMonth, R.string.badge_group_month, BadgeRarity.RARE, 30, BadgeMetric.PLAYS_THIS_MONTH),
+    )
+
 /** N-lobed scalloped "flower" shape used for badges, like Orion's. */
 internal class ScallopShape(
     private val lobes: Int = 12,
