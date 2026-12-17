@@ -6546,7 +6546,8 @@ class MusicService :
     private suspend fun isQualifiedPlay(playTimeMs: Long, mediaId: String): Boolean {
         if (playTimeMs >= 30_000L) return true
         val durationS =
-            runCatching { song(mediaId).first()?.song?.duration ?: -1 }.getOrDefault(-1)
+            runCatching { database.song(mediaId).first()?.song?.duration ?: -1 }
+                .getOrDefault(-1)
         return durationS > 0 && playTimeMs >= durationS * 500L
     }
 
