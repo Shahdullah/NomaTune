@@ -1053,15 +1053,26 @@ class MusicService :
         ) { mediaMetadata, showLyrics ->
             mediaMetadata to showLyrics
         }.collectLatest(ioScope) { (mediaMetadata, showLyrics) ->
-            if (showLyrics && mediaMetadata != null && database.lyrics(mediaMetadata.id)
-                    .first() == null
-            ) {
-                val lyrics = lyricsHelper.getLyrics(mediaMetadata)
+            if (showLyrics && mediaMetadata != null) {
+                // First time lyrics come up counts as the "lyrics viewed"
+                // feature badge (section C); the insert is IGNORE so repeat
+                // toggles are a no-op once it is earned.
                 database.query {
-                    insertLyricsIfAbsent(
-                        id = mediaMetadata.id,
-                        lyrics = lyrics,
+                    insertBadgeUnlock(
+                        com.shahdullah.nomatune.db.entities.BadgeUnlock(
+                            "feature_lyrics",
+                            System.currentTimeMillis(),
+                        ),
                     )
+                }
+                if (database.lyrics(mediaMetadata.id).first() == null) {
+                    val lyrics = lyricsHelper.getLyrics(mediaMetadata)
+                    database.query {
+                        insertLyricsIfAbsent(
+                            id = mediaMetadata.id,
+                            lyrics = lyrics,
+                        )
+                    }
                 }
             }
         }
