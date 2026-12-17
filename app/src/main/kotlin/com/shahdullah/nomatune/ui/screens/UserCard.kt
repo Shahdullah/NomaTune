@@ -175,6 +175,7 @@ import com.shahdullah.nomatune.LocalPlayerConnection
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.constants.DisableAnimationsKey
 import com.shahdullah.nomatune.constants.LastFMSessionKey
+import com.shahdullah.nomatune.constants.PinnedBadgesKey
 import com.shahdullah.nomatune.constants.LastLevelKey
 import com.shahdullah.nomatune.constants.SpotifySpDcKey
 import com.shahdullah.nomatune.constants.UserAvatarKey
@@ -337,6 +338,18 @@ fun NomaTuneProfileSection(
                 )
             }
         }.collectAsState(initial = emptySet())
+    // Pinned badges (C): up to three ids, stored in pin order, shown on the card.
+    val pinnedIds by
+        remember {
+            context.dataStore.data.map { prefs ->
+                prefs[PinnedBadgesKey].orEmpty().split(',').filter { it.isNotEmpty() }
+            }
+        }.collectAsState(initial = emptyList())
+    fun togglePin(id: String) {
+        val current = pinnedIds
+        val next = if (id in current) current - id else (current + id).takeLast(3)
+        context.dataStore.edit { it[PinnedBadgesKey] = next.joinToString(",") }
+    }
     // Every qualified play is worth 10 XP; 100 XP (10 plays) is a new level.
     // All math lives in ProfileLevel so unit tests can pin it down (B8).
     val totalXp = (storedXp ?: ProfileLevel.xpForPlays(qualifiedPlays).toLong()).toInt()
@@ -797,7 +810,13 @@ fun NomaTuneProfileSection(
                 modifier = Modifier.padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                badgeDefs.sortedByDescending { it.unlocked }.take(3).forEach { item ->
+                // Pinned badges come first (in pin order), then unlocked ones.
+                val rowItems =
+                    (
+                        pinnedIds.mapNotNull { id -> badgeDefs.firstOrNull { it.id == id } } +
+                            badgeDefs.filter { it.unlocked && it.id !in pinnedIds.toSet() }
+                    ).distinct().take(3)
+                rowItems.forEach { item ->
                     Box(
                         modifier = Modifier.size(68.dp),
                         contentAlignment = Alignment.Center,
@@ -877,6 +896,8 @@ fun NomaTuneProfileSection(
         BadgeArchiveSheet(
             badgeGroups = badgeGroups,
             badgeDefs = badgeDefs,
+            pinnedIds = pinnedIds,
+            onTogglePin = { togglePin(it) },
             onDismiss = { showBadges = false },
         )
     }

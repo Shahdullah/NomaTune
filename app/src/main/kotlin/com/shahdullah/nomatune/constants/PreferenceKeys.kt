@@ -31,6 +31,8 @@ val UserAvatarKey = stringPreferencesKey("userAvatarPath")
 // Stored XP total (A3): kept in DataStore so streaks/feature XP can be added
 // later without recomputing from play counts. Level = 1 + xp / 100.
 val UserXpKey = longPreferencesKey("userXp")
+// Up to three badge ids pinned to the Pilot card, comma-separated, pin order (C).
+val PinnedBadgesKey = stringPreferencesKey("pinnedBadges")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
 val DisableAnimationsKey = booleanPreferencesKey("disableAnimations")
 val EnableHapticFeedbackKey = booleanPreferencesKey("enableHapticFeedback")

@@ -74,7 +74,9 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
@@ -113,6 +115,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -524,6 +527,8 @@ private fun BadgeCard(
 internal fun BadgeArchiveSheet(
     badgeGroups: List<Pair<String, List<BadgeItem>>>,
     badgeDefs: List<BadgeItem>,
+    pinnedIds: List<String>,
+    onTogglePin: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -683,6 +688,20 @@ internal fun BadgeArchiveSheet(
                                 modifier = Modifier.padding(top = 6.dp),
                             )
                         }
+                    }
+                    // Pin up to three badges to the card (section C).
+                    val isPinned = f.id in pinnedIds
+                    IconButton(onClick = { onTogglePin(f.id) }) {
+                        Icon(
+                            imageVector =
+                                if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription =
+                                stringResource(
+                                    if (isPinned) R.string.user_card_unpin
+                                    else R.string.user_card_pin,
+                                ),
+                            tint = if (isPinned) scheme.primary else scheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
