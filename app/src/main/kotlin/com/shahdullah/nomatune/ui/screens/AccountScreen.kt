@@ -73,6 +73,7 @@ fun AccountScreen(
     val totalPlays by viewModel.totalPlays.collectAsState()
     val qualifiedPlays by viewModel.qualifiedPlays.collectAsState()
     val playsThisMonth by viewModel.playsThisMonth.collectAsState()
+    val badgeUnlocks by viewModel.badgeUnlocks.collectAsState()
     val selectedContentType by viewModel.selectedContentType.collectAsState()
 
     LazyVerticalGrid(
@@ -87,6 +88,8 @@ fun AccountScreen(
                 totalPlays = totalPlays,
                 qualifiedPlays = qualifiedPlays,
                 playsThisMonth = playsThisMonth,
+                persistedUnlocks = badgeUnlocks.toSet(),
+                onBadgeUnlock = viewModel::unlockBadge,
             )
         }
 

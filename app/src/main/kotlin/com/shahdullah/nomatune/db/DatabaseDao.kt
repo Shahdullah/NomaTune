@@ -42,6 +42,7 @@ import com.shahdullah.nomatune.db.entities.AlbumEntity
 import com.shahdullah.nomatune.db.entities.AlbumWithSongs
 import com.shahdullah.nomatune.db.entities.Artist
 import com.shahdullah.nomatune.db.entities.ArtistEntity
+import com.shahdullah.nomatune.db.entities.BadgeUnlock
 import com.shahdullah.nomatune.db.entities.Event
 import com.shahdullah.nomatune.db.entities.EventWithSong
 import com.shahdullah.nomatune.db.entities.FormatEntity
@@ -613,6 +614,13 @@ interface DatabaseDao {
                OR (s.duration > 0 AND e.playTime >= s.duration * 500)""",
     )
     fun getQualifiedPlayCount(): Flow<Int>
+
+    /** Badge ids that were unlocked at least once — unlocks are forever. */
+    @Query("SELECT id FROM badge_unlock")
+    fun observeBadgeUnlockIds(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBadgeUnlock(badge: BadgeUnlock)
 
     /** Songs played since a timestamp (used by the Pilot card's monthly recap). */
     @Query("SELECT COUNT(1) FROM event WHERE timestamp >= :fromTimestamp")

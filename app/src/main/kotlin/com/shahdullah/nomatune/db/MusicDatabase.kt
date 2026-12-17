@@ -50,6 +50,7 @@ import com.shahdullah.nomatune.db.entities.RelatedSongMap
 import com.shahdullah.nomatune.db.entities.SearchHistory
 import com.shahdullah.nomatune.db.entities.SetVideoIdEntity
 import com.shahdullah.nomatune.db.entities.SongAlbumMap
+import com.shahdullah.nomatune.db.entities.BadgeUnlock
 import com.shahdullah.nomatune.db.entities.SongArtistMap
 import com.shahdullah.nomatune.db.entities.SongEntity
 import com.shahdullah.nomatune.db.entities.SortedSongAlbumMap
@@ -67,7 +68,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.Flow
 
 private const val TAG = "MusicDatabase"
-private const val CURRENT_VERSION = 31
+private const val CURRENT_VERSION = 32
 
 class MusicDatabase(
     private val delegate: InternalDatabase,
@@ -152,6 +153,7 @@ class MusicDatabase(
         PlaylistTagMap::class,
         LibraryTopMixEntity::class,
         LibraryTopMixSongMap::class,
+        BadgeUnlock::class,
     ],
     views = [
         SortedSongArtistMap::class,

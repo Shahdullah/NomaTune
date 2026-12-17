@@ -52,6 +52,19 @@ class AccountViewModel
         database.getQualifiedPlayCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    /** Badge ids unlocked at least once — unlocks are permanent (A2). */
+    val badgeUnlocks =
+        database.observeBadgeUnlockIds()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun unlockBadge(id: String) {
+        viewModelScope.launch {
+            database.insertBadgeUnlock(
+                com.shahdullah.nomatune.db.entities.BadgeUnlock(id, System.currentTimeMillis()),
+            )
+        }
+    }
+
     /** Songs played since the1st of the current month — shown on the card's recap side. */
     val playsThisMonth =
         database.getPlaysSince(
