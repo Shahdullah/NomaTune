@@ -15,6 +15,8 @@ package com.shahdullah.nomatune.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.palette.graphics.Palette
+import coil3.request.allowHardware
+import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,9 +28,55 @@ import kotlinx.coroutines.withContext
  */
 object PlayerColorExtractor {
 
+    /** Song-id cache so the card and the service extract a palette once (A6). */
+    private val gradientCache =
+        object : LinkedHashMap<String, List<Color>>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, List<Color>>,
+            ) = size > 32
+        }
+
+    /**
+     * The single entry point for artwork → accent colors: loads the thumbnail,
+     * builds the palette and caches the result by [key] (the song id), so the
+     * Pilot card and MusicService's dynamic theme share one extraction.
+     */
+    suspend fun gradientColorsFor(
+        key: String,
+        thumbUrl: String,
+        context: android.content.Context,
+        imageLoader: coil3.ImageLoader,
+        fallbackColor: Int,
+    ): List<Color> {
+        synchronized(gradientCache) { gradientCache[key] }?.let { return it }
+        val colors =
+            runCatching {
+                val request =
+                    coil3.request.ImageRequest.Builder(context)
+                        .data(thumbUrl)
+                        .size(Config.IMAGE_SIZE, Config.IMAGE_SIZE)
+                        .allowHardware(false)
+                        .build()
+                val result = imageLoader.execute(request)
+                val bitmap = result.image?.toBitmap() ?: return@runCatching emptyList()
+                val palette =
+                    withContext(Dispatchers.Default) {
+                        Palette.from(bitmap)
+                            .maximumColorCount(Config.MAX_COLOR_COUNT)
+                            .resizeBitmapArea(Config.BITMAP_AREA)
+                            .generate()
+                    }
+                extractGradientColors(palette = palette, fallbackColor = fallbackColor)
+            }.getOrDefault(emptyList())
+        if (colors.isNotEmpty()) {
+            synchronized(gradientCache) { gradientCache[key] = colors }
+        }
+        return colors
+    }
+
     /**
      * Extracts colors from a palette and creates a gradient
-     * 
+     *
      * @param palette The color palette extracted from album artwork
      * @param fallbackColor Fallback color to use if extraction fails
      * @return List of colors for gradient (primary, darker variant, black)

@@ -1077,26 +1077,13 @@ class MusicService :
                 if (prefs[DynamicThemeKey] != true) return@collectLatest
                 val colors =
                     runCatching {
-                        val request =
-                            ImageRequest.Builder(this@MusicService)
-                                .data(thumbUrl)
-                                .size(
-                                    PlayerColorExtractor.Config.IMAGE_SIZE,
-                                    PlayerColorExtractor.Config.IMAGE_SIZE,
-                                )
-                                .allowHardware(false)
-                                .build()
-                        val result = withContext(Dispatchers.IO) { imageLoader.execute(request) }
-                        val bitmap = result.image?.toBitmap() ?: return@runCatching emptyList()
-                        val palette =
-                            withContext(Dispatchers.Default) {
-                                Palette.from(bitmap)
-                                    .maximumColorCount(PlayerColorExtractor.Config.MAX_COLOR_COUNT)
-                                    .resizeBitmapArea(PlayerColorExtractor.Config.BITMAP_AREA)
-                                    .generate()
-                            }
-                        PlayerColorExtractor.extractGradientColors(
-                            palette = palette,
+                        // Shared helper + song-id cache (A6): the Pilot card's
+                        // accent extraction and this theme seed use one result.
+                        PlayerColorExtractor.gradientColorsFor(
+                            key = metadata.id,
+                            thumbUrl = thumbUrl,
+                            context = this@MusicService,
+                            imageLoader = imageLoader,
                             fallbackColor = android.graphics.Color.DKGRAY,
                         )
                     }.getOrDefault(emptyList())

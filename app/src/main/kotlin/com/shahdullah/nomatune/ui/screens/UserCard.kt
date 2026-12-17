@@ -441,7 +441,6 @@ fun NomaTuneProfileSection(
             null
         }
     var songAccent by remember { mutableStateOf<List<Color>>(emptyList()) }
-    val accentCache = remember { mutableMapOf<String, List<Color>>() }
     val fallbackColor = MaterialTheme.colorScheme.surface.toArgb()
     LaunchedEffect(mediaMetadata?.id, mediaMetadata?.thumbnailUrl) {
         val metadata = mediaMetadata
@@ -450,34 +449,19 @@ fun NomaTuneProfileSection(
             songAccent = emptyList()
             return@LaunchedEffect
         }
-        accentCache[metadata.id]?.let {
-            songAccent = it
-            return@LaunchedEffect
-        }
-        val request =
-            ImageRequest.Builder(context)
-                .data(thumbUrl)
-                .size(PlayerColorExtractor.Config.IMAGE_SIZE, PlayerColorExtractor.Config.IMAGE_SIZE)
-                .allowHardware(false)
-                .build()
+        // One shared helper + song-id cache — MusicService reuses the same
+        // extraction for the dynamic theme instead of running Palette twice (A6).
         val extracted =
             runCatching {
-                val result = withContext(Dispatchers.IO) { context.imageLoader.execute(request) }
-                val bitmap = result.image?.toBitmap() ?: return@runCatching emptyList()
-                val palette =
-                    withContext(Dispatchers.Default) {
-                        Palette.from(bitmap)
-                            .maximumColorCount(PlayerColorExtractor.Config.MAX_COLOR_COUNT)
-                            .resizeBitmapArea(PlayerColorExtractor.Config.BITMAP_AREA)
-                            .generate()
-                    }
-                PlayerColorExtractor.extractGradientColors(
-                    palette = palette,
+                PlayerColorExtractor.gradientColorsFor(
+                    key = metadata.id,
+                    thumbUrl = thumbUrl,
+                    context = context,
+                    imageLoader = context.imageLoader,
                     fallbackColor = fallbackColor,
                 )
             }.getOrDefault(emptyList())
         if (extracted.isNotEmpty()) {
-            accentCache[metadata.id] = extracted
             songAccent = extracted
         }
     }
