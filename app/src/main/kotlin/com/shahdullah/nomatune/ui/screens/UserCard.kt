@@ -114,6 +114,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,6 +172,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.shahdullah.nomatune.LocalPlayerConnection
 import com.shahdullah.nomatune.R
+import com.shahdullah.nomatune.constants.DisableAnimationsKey
 import com.shahdullah.nomatune.constants.LastLevelKey
 import com.shahdullah.nomatune.constants.UserAvatarKey
 import com.shahdullah.nomatune.constants.UserNameKey
@@ -177,6 +181,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import com.shahdullah.nomatune.ui.theme.PlayerColorExtractor
 import com.shahdullah.nomatune.utils.dataStore
+import com.shahdullah.nomatune.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -249,13 +254,22 @@ private class ScallopShape(
     }
 }
 
-/** Gentle device-tilt (accelerometer) so the card follows the phone like Orion's. */
+/** Gentle device-tilt (accelerometer) so the card follows the phone. The sensor
+ *  is registered only while the card's screen is resumed (lifecycle-aware) and
+ *  stays off entirely when the app's animation setting disables motion (A5). */
 @Composable
 private fun rememberDeviceTilt(): Pair<Float, Float> {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val disableAnimations by rememberPreference(DisableAnimationsKey, false)
     var yaw by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(0f) }
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner, disableAnimations) {
+        if (disableAnimations) {
+            yaw = 0f
+            pitch = 0f
+            return@DisposableEffect onDispose { }
+        }
         val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val listener =
@@ -269,10 +283,35 @@ private fun rememberDeviceTilt(): Pair<Float, Float> {
 
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
-        if (sensor != null) {
-            manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        var registered = false
+        fun register() {
+            if (!registered && sensor != null) {
+                manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                registered = true
+            }
         }
-        onDispose { manager.unregisterListener(listener) }
+        fun unregister() {
+            if (registered) {
+                manager.unregisterListener(listener)
+                registered = false
+            }
+        }
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> register()
+                    Lifecycle.Event.ON_PAUSE -> unregister()
+                    else -> Unit
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            register()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            unregister()
+        }
     }
     return yaw to pitch
 }

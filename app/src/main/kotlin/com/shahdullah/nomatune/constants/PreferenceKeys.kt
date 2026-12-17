@@ -26,7 +26,6 @@ val CustomThemeColorKey = stringPreferencesKey("customThemeColor")
 val RandomThemeOnStartupKey = booleanPreferencesKey("randomThemeOnStartup")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val UserNameKey = stringPreferencesKey("userName")
-val ProfilePhotoKey = stringPreferencesKey("profilePhotoPath")
 val LastLevelKey = intPreferencesKey("lastCelebratedLevel")
 val UserAvatarKey = stringPreferencesKey("userAvatarPath")
 // Stored XP total (A3): kept in DataStore so streaks/feature XP can be added
