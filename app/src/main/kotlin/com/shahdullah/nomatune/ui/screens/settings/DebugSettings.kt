@@ -123,6 +123,7 @@ import com.shahdullah.nomatune.ui.component.IconButton
 import com.shahdullah.nomatune.ui.component.PreferenceGroup
 import com.shahdullah.nomatune.ui.component.SwitchPreference
 import com.shahdullah.nomatune.ui.utils.backToMain
+import com.shahdullah.nomatune.playback.PlaybackLog
 import com.shahdullah.nomatune.utils.GlobalLog
 import com.shahdullah.nomatune.utils.LogEntry
 import com.shahdullah.nomatune.utils.makeTimeString
@@ -736,6 +737,30 @@ private fun LogViewerPanel() {
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.share))
+                }
+
+                // Section E: the dedicated playback log — last 200 lines with
+                // song id, error type, network and time.
+                FilledTonalButton(
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, PlaybackLog.shareText())
+                        }
+                        context.startActivity(
+                            Intent.createChooser(send, context.getString(R.string.playback_log)),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.share),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.playback_log))
                 }
             }
         }
