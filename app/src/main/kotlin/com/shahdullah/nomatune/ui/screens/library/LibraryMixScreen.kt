@@ -235,6 +235,12 @@ fun LibraryMixScreen(
                     ),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                item(key = "support_development", contentType = "support_card") {
+                    SupportDevelopmentCard(
+                        modifier = Modifier.padding(horizontal = LibraryContentHorizontalPadding),
+                    )
+                }
+
                 item(key = "quick_access", contentType = "quick_access") {
                     LibraryQuickAccessBento(
                         likedSongsCount = likedSongsCount,

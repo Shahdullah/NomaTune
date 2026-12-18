@@ -375,6 +375,10 @@ fun LibraryPlaylistsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                item(key = "support_development", contentType = "support_card") {
+                    SupportDevelopmentCard()
+                }
+
                 item(key = "playlists_header", contentType = "library_header") {
                     Box(modifier = Modifier.padding(bottom = 8.dp)) {
                         header()

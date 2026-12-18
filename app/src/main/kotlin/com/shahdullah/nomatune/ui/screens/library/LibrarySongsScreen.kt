@@ -165,6 +165,10 @@ fun LibrarySongsScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            item(key = "support_development", contentType = "support_card") {
+                SupportDevelopmentCard(modifier = Modifier.padding(bottom = 12.dp))
+            }
+
             item(key = "songs_hero", contentType = "library_hero") {
                 LibraryCollectionHero(
                     overline = stringResource(R.string.songs),

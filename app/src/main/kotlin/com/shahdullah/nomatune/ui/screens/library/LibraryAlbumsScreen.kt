@@ -210,6 +210,14 @@ fun LibraryAlbumsScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item(
+                key = "support_development",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "support_card",
+            ) {
+                SupportDevelopmentCard()
+            }
+
+            item(
                 key = "albums_hero",
                 span = { GridItemSpan(maxLineSpan) },
                 contentType = "library_hero",
