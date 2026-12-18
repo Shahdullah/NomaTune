@@ -398,7 +398,7 @@ private fun AboutHeroEmblem(modifier: Modifier = Modifier) {
                     }.background(emblemColor),
         )
         Image(
-            painter = painterResource(R.drawable.about_splash),
+            painter = painterResource(R.drawable.about_symbol),
             contentDescription = null,
             colorFilter = iconColorFilter,
             modifier = Modifier.size(AboutDimensions.EmblemIconSize),
