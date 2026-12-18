@@ -149,6 +149,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -657,6 +658,45 @@ internal fun PilotCardBack(
                     modifier = Modifier.weight(1f),
                 )
             }
+            Spacer(modifier = Modifier.height(10.dp))
+            // Section D: this month's challenge — one hundred plays a month.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.user_card_challenge),
+                    color = Color(0xFF9A9AA5),
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text =
+                        stringResource(
+                            R.string.user_card_challenge_value,
+                            playsThisMonth.coerceAtMost(100),
+                        ),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { playsThisMonth.coerceAtMost(100) / 100f },
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                color = accent.lastOrNull() ?: Color(0xFF4FC3F7),
+                trackColor = Color(0xFF2A2A33),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
         }
     }
 }

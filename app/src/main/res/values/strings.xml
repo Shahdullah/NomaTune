@@ -1356,6 +1356,8 @@
     <string name="user_card_listened">Listened</string>
     <string name="user_card_time_hm">%1$d h %2$d m</string>
     <string name="user_card_time_m">%1$d m</string>
+    <string name="user_card_challenge">Monthly challenge</string>
+    <string name="user_card_challenge_value">%1$d of 100</string>
     <string name="user_card_archive_title">Badge archive</string>
     <string name="user_card_archive_sub">Every badge you have earned from listening — and the road to the ones you have not.</string>
     <string name="user_card_edit_profile">Edit profile</string>
