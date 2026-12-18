@@ -2460,6 +2460,7 @@ class MusicService :
     }
 
     private fun waitOnNetworkError() {
+        PlaybackLog.record(this, player.currentMediaItem?.mediaId, "WAITING_FOR_NETWORK", null)
         waitingForNetworkConnection.value = true
     }
 
@@ -7327,6 +7328,13 @@ private fun onMediaItemTransitionInternal() {
 
     override fun onPlayerError(error: PlaybackException) {
         super.onPlayerError(error)
+        // Section E: keep the failure in the shareable playback log.
+        PlaybackLog.record(
+            this,
+            player.currentMediaItem?.mediaId,
+            error.errorCodeName,
+            error.message ?: error.cause?.message,
+        )
         val snapshot =
             capturePlaybackRecoverySnapshot() ?: run {
                 if (dataStore.get(AutoSkipNextOnErrorKey, false)) {
@@ -7624,6 +7632,8 @@ private fun onMediaItemTransitionInternal() {
         // that had just resolved successfully.
         val lowDataModeActive = isLowDataModeActive()
         var resolvedRequestHeaders: Map<String, String> = emptyMap()
+        // Section E: how long does minting a stream URL actually take?
+        val resolveStartedAt = android.os.SystemClock.elapsedRealtime()
         val resolved =
             runCatching {
                 resolveAudioStream
@@ -7640,6 +7650,13 @@ private fun onMediaItemTransitionInternal() {
                     ).also { stream -> resolvedRequestHeaders = stream.requestHeaders }
             }.getOrElse { throwable ->
                 if (throwable is CancellationException) throw throwable
+                PlaybackLog.record(
+                    this@MusicService,
+                    mediaId,
+                    "STREAM_RESOLVE_FAILED",
+                    "${throwable.javaClass.simpleName} after " +
+                        "${android.os.SystemClock.elapsedRealtime() - resolveStartedAt}ms",
+                )
                 when {
                     throwable is YTPlayerUtils.InvalidPlaybackLoginContextException -> {
                         promptLoginRecovery(mediaId, throwable.targetUrl)
@@ -7706,6 +7723,12 @@ private fun onMediaItemTransitionInternal() {
                     }
                 }
             }
+        PlaybackLog.record(
+            this,
+            mediaId,
+            "STREAM_RESOLVE_OK",
+            "${android.os.SystemClock.elapsedRealtime() - resolveStartedAt}ms",
+        )
 
         resolved.playbackTrackingUrl
             ?.takeIf { it.isNotBlank() }
