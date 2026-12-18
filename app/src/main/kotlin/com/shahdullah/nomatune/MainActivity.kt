@@ -199,7 +199,7 @@ import com.shahdullah.nomatune.constants.FloatingToolbarBottomPadding
 import com.shahdullah.nomatune.constants.FloatingToolbarHeight
 import com.shahdullah.nomatune.constants.FloatingToolbarHorizontalPadding
 import com.shahdullah.nomatune.constants.FontPreferenceKey
-import com.shahdullah.nomatune.constants.HasPressedStarKey
+import com.shahdullah.nomatune.constants.LastStarShownAtKey
 import com.shahdullah.nomatune.constants.LaunchCountKey
 import com.shahdullah.nomatune.constants.MiniPlayerBottomSpacing
 import com.shahdullah.nomatune.constants.MiniPlayerHeight
@@ -211,7 +211,6 @@ import com.shahdullah.nomatune.constants.PlayerBackgroundStyle
 import com.shahdullah.nomatune.constants.PlayerBackgroundStyleKey
 import com.shahdullah.nomatune.constants.PlayerDesignStyle
 import com.shahdullah.nomatune.constants.PlayerDesignStyleKey
-import com.shahdullah.nomatune.constants.RemindAfterKey
 import com.shahdullah.nomatune.constants.SYSTEM_DEFAULT
 import com.shahdullah.nomatune.constants.SearchSource
 import com.shahdullah.nomatune.constants.SearchSourceKey
@@ -1514,9 +1513,8 @@ class MainActivity : ComponentActivity() {
                         }
 
                         val shouldShow = withContext(Dispatchers.IO) {
-                            val hasPressed = dataStore[HasPressedStarKey] ?: false
-                            val remindAfter = dataStore[RemindAfterKey] ?: 3
-                            !hasPressed && (dataStore[LaunchCountKey] ?: 0) >= remindAfter
+                            val lastShownAt = dataStore[LastStarShownAtKey] ?: 0L
+                            System.currentTimeMillis() - lastShownAt >= 60L * 60L * 1000L
                         }
 
                         if (shouldShow) {
@@ -1527,6 +1525,11 @@ class MainActivity : ComponentActivity() {
                                 delay(waitStep)
                                 waited += waitStep
                             }
+                            withContext(Dispatchers.IO) {
+                                dataStore.edit { prefs ->
+                                    prefs[LastStarShownAtKey] = System.currentTimeMillis()
+                                }
+                            }
                             showStarDialog = true
                         }
                     }
@@ -1534,38 +1537,8 @@ class MainActivity : ComponentActivity() {
                     if (showStarDialog) {
                         StarDialog(
                             onDismissRequest = { showStarDialog = false },
-                            onSupport = {
-                                coroutineScope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            dataStore.edit { prefs ->
-                                                prefs[HasPressedStarKey] = true
-                                                prefs[RemindAfterKey] = Int.MAX_VALUE
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        reportException(e)
-                                    } finally {
-                                        showStarDialog = false
-                                    }
-                                }
-                            },
-                            onLater = {
-                                coroutineScope.launch {
-                                    try {
-                                        val launch = withContext(Dispatchers.IO) { dataStore[LaunchCountKey] ?: 0 }
-                                        withContext(Dispatchers.IO) {
-                                            dataStore.edit { prefs ->
-                                                prefs[RemindAfterKey] = launch + 10
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        reportException(e)
-                                    } finally {
-                                        showStarDialog = false
-                                    }
-                                }
-                            }
+                            onSupport = { showStarDialog = false },
+                            onLater = { showStarDialog = false }
                         )
                     }
 
