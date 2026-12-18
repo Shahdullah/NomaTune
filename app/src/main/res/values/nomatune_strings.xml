@@ -577,6 +577,12 @@
     <string name="about_position_yuki">Just for Show &#x1F602; | Admin</string>
     <string name="about_position_mo_agamy">Base Framework | Metrolist</string>
     <string name="about_position_zion_huang">Creator of InnerTune · Foundation for Metrolist, NomaTune, and other forks</string>
+    <string name="about_position_archive_tune">Base Framework | ArchiveTune</string>
+    <string name="about_position_metrolist">Base Framework of ArchiveTune</string>
+    <string name="about_position_mochy">Profile Card | Mochy</string>
+    <string name="about_project">Project</string>
+    <string name="about_open_source_licenses">Open-source licenses</string>
+    <string name="about_see_all_contributors">See all contributors</string>
     <string name="about_content_desc_github">GitHub</string>
     <string name="about_content_desc_website">Website</string>
     <string name="about_content_desc_discord">Discord</string>

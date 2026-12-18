@@ -443,10 +443,16 @@ class AboutViewModel
                             url = "https://nomatune.vercel.app",
                         ),
                         AboutLinkUiModel(
+                            id = "telegram",
+                            iconResId = R.drawable.telegram,
+                            labelResId = R.string.about_content_desc_telegram,
+                            url = "https://t.me/NomaTuneGC",
+                        ),
+                        AboutLinkUiModel(
                             id = "donate",
                             iconResId = R.drawable.coffee,
                             labelResId = R.string.about_content_desc_donate,
-                            url = "https://koiiverse.cloud/donate",
+                            url = "https://www.buymeachai.in/NomaTune",
                         ),
                         AboutLinkUiModel(
                             id = "discord",
@@ -474,6 +480,18 @@ class AboutViewModel
                                     iconResId = R.drawable.github,
                                     labelResId = R.string.about_content_desc_github,
                                     url = "https://github.com/Shahdullah",
+                                ),
+                                AboutLinkUiModel(
+                                    id = "website",
+                                    iconResId = R.drawable.website,
+                                    labelResId = R.string.about_content_desc_website,
+                                    url = "https://nomatune.vercel.app",
+                                ),
+                                AboutLinkUiModel(
+                                    id = "discord",
+                                    iconResId = R.drawable.alternate_email,
+                                    labelResId = R.string.about_content_desc_discord,
+                                    url = "https://discord.gg/6yqZY6xj",
                                 ),
                             ),
                     ),
@@ -548,33 +566,48 @@ class AboutViewModel
                     ),
                 respecters =
                     TeamMemberCollection.of(
-                    TeamMember(
-                        avatarUrl = "https://avatars.githubusercontent.com/u/80542861?v=4",
-                            name = "MO AGAMY",
-                            positionResId = R.string.about_position_mo_agamy,
-                            profileUrl = "https://github.com/mostafaalagamy",
+                        TeamMember(
+                            avatarUrl = "https://avatars.githubusercontent.com/rukamori?v=4",
+                            name = "ArchiveTune",
+                            positionResId = R.string.about_position_archive_tune,
+                            profileUrl = "https://github.com/rukamori/ArchiveTune",
                             links =
                                 AboutLinkCollection.of(
                                     AboutLinkUiModel(
                                         id = "github",
                                         iconResId = R.drawable.github,
                                         labelResId = R.string.about_content_desc_github,
-                                        url = "https://github.com/mostafaalagamy",
+                                        url = "https://github.com/rukamori/ArchiveTune",
                                     ),
                                 ),
                         ),
                         TeamMember(
-                            avatarUrl = "https://avatars.githubusercontent.com/u/110614797?v=4",
-                            name = "Zion Huang",
-                            positionResId = R.string.about_position_zion_huang,
-                            profileUrl = "https://github.com/z-huang",
+                            avatarUrl = "https://avatars.githubusercontent.com/u/80542861?v=4",
+                            name = "Metrolist",
+                            positionResId = R.string.about_position_metrolist,
+                            profileUrl = "https://github.com/mostafaalagamy/Metrolist",
                             links =
                                 AboutLinkCollection.of(
                                     AboutLinkUiModel(
                                         id = "github",
                                         iconResId = R.drawable.github,
                                         labelResId = R.string.about_content_desc_github,
-                                        url = "https://github.com/z-huang",
+                                        url = "https://github.com/mostafaalagamy/Metrolist",
+                                    ),
+                                ),
+                        ),
+                        TeamMember(
+                            avatarUrl = "https://avatars.githubusercontent.com/realidkroo?v=4",
+                            name = "Mochy",
+                            positionResId = R.string.about_position_mochy,
+                            profileUrl = "https://github.com/realidkroo/Mochy-Music",
+                            links =
+                                AboutLinkCollection.of(
+                                    AboutLinkUiModel(
+                                        id = "github",
+                                        iconResId = R.drawable.github,
+                                        labelResId = R.string.about_content_desc_github,
+                                        url = "https://github.com/realidkroo/Mochy-Music",
                                     ),
                                 ),
                         ),
