@@ -1358,6 +1358,9 @@
     <string name="user_card_time_m">%1$d m</string>
     <string name="user_card_challenge">Monthly challenge</string>
     <string name="user_card_challenge_value">%1$d of 100</string>
+    <string name="settings_profile_group">Profile</string>
+    <string name="settings_show_profile_card">Profile card &amp; gamification</string>
+    <string name="settings_show_profile_card_desc">Show the pilot card, XP levels and badges on the Account screen</string>
     <string name="user_card_archive_title">Badge archive</string>
     <string name="user_card_archive_sub">Every badge you have earned from listening — and the road to the ones you have not.</string>
     <string name="user_card_edit_profile">Edit profile</string>

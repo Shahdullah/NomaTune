@@ -42,6 +42,8 @@ import androidx.navigation.NavController
 import com.shahdullah.nomatune.LocalPlayerAwareWindowInsets
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.constants.GridThumbnailHeight
+import com.shahdullah.nomatune.constants.ShowProfileCardKey
+import com.shahdullah.nomatune.utils.rememberPreference
 import com.shahdullah.nomatune.ui.component.ChipsRow
 import com.shahdullah.nomatune.ui.component.IconButton
 import com.shahdullah.nomatune.ui.component.LocalMenuState
@@ -89,12 +91,16 @@ fun AccountScreen(
     val topArtistName by viewModel.topArtistName.collectAsState()
     val totalListeningTimeMs by viewModel.totalListeningTimeMs.collectAsState()
     val selectedContentType by viewModel.selectedContentType.collectAsState()
+    // Section D: one switch (Settings > Appearance) hides the card and
+    // everything gamified with it.
+    val (showProfileCard, _) = rememberPreference(key = ShowProfileCardKey, defaultValue = true)
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GridThumbnailHeight + 24.dp),
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
+            if (showProfileCard) {
             NomaTuneProfileSection(
                 playlistCount = playlists?.size ?: 0,
                 albumCount = albums?.size ?: 0,
@@ -118,6 +124,7 @@ fun AccountScreen(
                 topArtist = topArtistName ?: "\u2014",
                 listeningTimeMs = totalListeningTimeMs,
             )
+            }
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {

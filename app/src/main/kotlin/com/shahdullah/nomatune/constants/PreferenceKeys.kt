@@ -33,6 +33,9 @@ val UserAvatarKey = stringPreferencesKey("userAvatarPath")
 val UserXpKey = longPreferencesKey("userXp")
 // Up to three badge ids pinned to the Pilot card, comma-separated, pin order (C).
 val PinnedBadgesKey = stringPreferencesKey("pinnedBadges")
+
+/** Section D: hide the profile card and its gamification (settings switch). */
+val ShowProfileCardKey = booleanPreferencesKey("showProfileCard")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
 val DisableAnimationsKey = booleanPreferencesKey("disableAnimations")
 val EnableHapticFeedbackKey = booleanPreferencesKey("enableHapticFeedback")

@@ -101,6 +101,7 @@ import com.shahdullah.nomatune.constants.PlayerButtonsStyleKey
 import com.shahdullah.nomatune.constants.PlayerDesignStyle
 import com.shahdullah.nomatune.constants.PlayerDesignStyleKey
 import com.shahdullah.nomatune.constants.PureBlackKey
+import com.shahdullah.nomatune.constants.ShowProfileCardKey
 import com.shahdullah.nomatune.constants.QuickPicksDisplayMode
 import com.shahdullah.nomatune.constants.QuickPicksDisplayModeKey
 import com.shahdullah.nomatune.constants.RandomThemeOnStartupKey
@@ -191,6 +192,11 @@ fun AppearanceSettings(
             defaultValue = MiniPlayerBackgroundStyle.THEME,
         )
     val (pureBlack, onPureBlackChange) = rememberPreference(PureBlackKey, defaultValue = false)
+    val (showProfileCard, onShowProfileCardChange) =
+        rememberPreference(
+            ShowProfileCardKey,
+            defaultValue = true,
+        )
     val (navigationBarBackground, onNavigationBarBackgroundChange) =
         rememberEnumPreference(
             NavigationBarBackgroundStyleKey,
@@ -627,6 +633,18 @@ fun AppearanceSettings(
                     description = customFontDescription,
                     icon = { Icon(painterResource(R.drawable.text_fields), null) },
                     onClick = pickCustomFont,
+                )
+            }
+        }
+
+        PreferenceGroup(title = stringResource(R.string.settings_profile_group)) {
+            item {
+                SwitchPreference(
+                    title = { Text(stringResource(R.string.settings_show_profile_card)) },
+                    description = stringResource(R.string.settings_show_profile_card_desc),
+                    icon = { Icon(painterResource(R.drawable.account), null) },
+                    checked = showProfileCard,
+                    onCheckedChange = onShowProfileCardChange,
                 )
             }
         }
