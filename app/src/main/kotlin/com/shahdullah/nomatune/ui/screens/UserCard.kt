@@ -309,6 +309,9 @@ fun NomaTuneProfileSection(
     likedCount: Int = 0,
     localPlaylistCount: Int = 0,
     downloadedCount: Int = 0,
+    topSong: String = "\u2014",
+    topArtist: String = "\u2014",
+    listeningTimeMs: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -652,6 +655,9 @@ fun NomaTuneProfileSection(
                 badgesUnlocked = badgesUnlocked,
                 totalPlays = totalPlays,
                 playsThisMonth = playsThisMonth,
+                topSong = topSong,
+                topArtist = topArtist,
+                listeningTimeMs = listeningTimeMs,
                 name = userName,
                 onEditName = { editingName = true },
                 accent = songAccent,

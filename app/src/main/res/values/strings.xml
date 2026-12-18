@@ -1351,6 +1351,11 @@
     <string name="badge_hidden_desc">\?\?\?</string>
     <string name="user_card_pin">Pin to card</string>
     <string name="user_card_unpin">Unpin</string>
+    <string name="user_card_top_song">Top song</string>
+    <string name="user_card_top_artist">Top artist</string>
+    <string name="user_card_listened">Listened</string>
+    <string name="user_card_time_hm">%1$d h %2$d m</string>
+    <string name="user_card_time_m">%1$d m</string>
     <string name="user_card_archive_title">Badge archive</string>
     <string name="user_card_archive_sub">Every badge you have earned from listening — and the road to the ones you have not.</string>
     <string name="user_card_edit_profile">Edit profile</string>

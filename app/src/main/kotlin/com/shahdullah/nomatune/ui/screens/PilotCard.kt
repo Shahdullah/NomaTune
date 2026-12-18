@@ -200,6 +200,9 @@ internal fun PilotCard(
     badgesUnlocked: Int,
     totalPlays: Int,
     playsThisMonth: Int,
+    topSong: String,
+    topArtist: String,
+    listeningTimeMs: Long,
     name: String,
     onEditName: () -> Unit,
     accent: List<Color>,
@@ -322,6 +325,9 @@ internal fun PilotCard(
                         pitch = pitch,
                         totalPlays = totalPlays,
                         playsThisMonth = playsThisMonth,
+                        topSong = topSong,
+                        topArtist = topArtist,
+                        listeningTimeMs = listeningTimeMs,
                         accent = accent,
                     )
                 }
@@ -531,6 +537,9 @@ internal fun PilotCardBack(
     pitch: Float,
     totalPlays: Int,
     playsThisMonth: Int,
+    topSong: String,
+    topArtist: String,
+    listeningTimeMs: Long,
     accent: List<Color>,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -616,7 +625,70 @@ internal fun PilotCardBack(
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            // Section D: what the pilot has been into — top song, top artist
+            // and total time in the ears.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BackStat(
+                    label = stringResource(R.string.user_card_top_song),
+                    value = topSong,
+                    modifier = Modifier.weight(1f),
+                )
+                BackStat(
+                    label = stringResource(R.string.user_card_top_artist),
+                    value = topArtist,
+                    modifier = Modifier.weight(1f),
+                )
+                BackStat(
+                    label = stringResource(R.string.user_card_listened),
+                    value =
+                        if (listeningTimeMs >= 3_600_000L) {
+                            stringResource(
+                                R.string.user_card_time_hm,
+                                listeningTimeMs / 3_600_000L,
+                                (listeningTimeMs % 3_600_000L) / 60_000L,
+                            )
+                        } else {
+                            stringResource(R.string.user_card_time_m, listeningTimeMs / 60_000L)
+                        },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
+    }
+}
+
+/** One tiny labelled stat on the back of the card. */
+@Composable
+private fun BackStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFF9A9AA5),
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

@@ -724,6 +724,33 @@ interface DatabaseDao {
     @Query("SELECT COUNT(1) FROM song WHERE dateDownload IS NOT NULL")
     fun observeDownloadedSongCount(): Flow<Int>
 
+    // ── Section D: card-back stats ──────────────────────────────────────────
+
+    /** Total time listened across every play (card back). */
+    @Query("SELECT COALESCE(SUM(playTime), 0) FROM event")
+    fun observeTotalListeningTime(): Flow<Long>
+
+    /** Song with the most total listening time (card back). */
+    @Query(
+        """SELECT s.title FROM event e
+            JOIN song s ON s.id = e.songId
+            GROUP BY e.songId
+            ORDER BY SUM(e.playTime) DESC
+            LIMIT 1""",
+    )
+    fun observeTopSongTitle(): Flow<String?>
+
+    /** Artist with the most total listening time (card back). */
+    @Query(
+        """SELECT a.name FROM event e
+            JOIN song_artist_map sa ON sa.songId = e.songId
+            JOIN artist a ON a.id = sa.artistId
+            GROUP BY sa.artistId
+            ORDER BY SUM(e.playTime) DESC
+            LIMIT 1""",
+    )
+    fun observeTopArtistName(): Flow<String?>
+
     @Query("SELECT sum(count) from playCount WHERE song = :songId AND year = :year")
     fun getPlayCountByYear(
         songId: String?,

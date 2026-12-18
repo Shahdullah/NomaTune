@@ -109,6 +109,19 @@ class AccountViewModel
         database.observeDownloadedSongCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    // Section D: card-back stats.
+    val topSongTitle =
+        database.observeTopSongTitle()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val topArtistName =
+        database.observeTopArtistName()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val totalListeningTimeMs =
+        database.observeTotalListeningTime()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     /** Songs played since the1st of the current month — shown on the card's recap side. */
     val playsThisMonth =
         database.getPlaysSince(

@@ -85,6 +85,9 @@ fun AccountScreen(
     val likedSongCount by viewModel.likedSongCount.collectAsState()
     val localPlaylistCount by viewModel.localPlaylistCount.collectAsState()
     val downloadedSongCount by viewModel.downloadedSongCount.collectAsState()
+    val topSongTitle by viewModel.topSongTitle.collectAsState()
+    val topArtistName by viewModel.topArtistName.collectAsState()
+    val totalListeningTimeMs by viewModel.totalListeningTimeMs.collectAsState()
     val selectedContentType by viewModel.selectedContentType.collectAsState()
 
     LazyVerticalGrid(
@@ -111,6 +114,9 @@ fun AccountScreen(
                 likedCount = likedSongCount,
                 localPlaylistCount = localPlaylistCount,
                 downloadedCount = downloadedSongCount,
+                topSong = topSongTitle ?: "\u2014",
+                topArtist = topArtistName ?: "\u2014",
+                listeningTimeMs = totalListeningTimeMs,
             )
         }
 
