@@ -22,6 +22,16 @@
 
   ---
 
+  ## 🌙 What is new in nightly
+
+  Nightly is an auto-built debug APK of NomaTune's development branch: every push triggers a fresh build, and the artifact lands on the rolling [`nightly` release](https://github.com/Shahdullah/nomatune-nightly/releases). The downloads badge above tracks that release and refreshes twice a day.
+
+  Recent additions in nightly:
+  - **Profile badges** — streaks, discovery, listening time, loyalty and feature unlocks, with rarity frames, hidden `???` entries and pinning
+  - **Pilot card** — shareable card image, top song / top artist / total listening time on the back, and a monthly play challenge
+  - **Year in Music** — a story chapter for badges earned during the year
+  - **Playback diagnostics** — share the last 200 log lines or file a pre-filled GitHub issue straight from a playback failure
+
   ## ✨ Features
 
   ### 🎧 Playback
