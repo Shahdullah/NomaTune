@@ -16,6 +16,7 @@ package com.shahdullah.nomatune.ui.screens.settings
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -805,7 +806,7 @@ private fun LeadDeveloperSpotlight(
                             Icon(
                                 painter = painterResource(link.iconResId),
                                 contentDescription = stringResource(link.labelResId),
-                                modifier = Modifier.size(IconButtonDefaults.mediumIconSize()),
+                                modifier = Modifier.size(IconButtonDefaults.mediumIconSize),
                             )
                         }
                     }
@@ -929,7 +930,7 @@ private fun MemberLinkButtons(
                 Icon(
                     painter = painterResource(link.iconResId),
                     contentDescription = stringResource(link.labelResId),
-                    modifier = Modifier.size(IconButtonDefaults.smallIconSize()),
+                    modifier = Modifier.size(IconButtonDefaults.smallIconSize),
                 )
             }
         }
