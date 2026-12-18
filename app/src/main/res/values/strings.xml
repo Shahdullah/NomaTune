@@ -741,6 +741,7 @@
     <string name="donate_ads">Support us by seeing ads</string>
     <string name="donate_ads_desc">open in Chrome to see ads to support the development</string>
     <string name="donate_footer">Your donation, no matter how small, will always be very useful for us \u2764\uFE0F</string>
+    <string name="donate_star_repo">Star the repo</string>
     <string name="support_card_title">Support NomaTune \u2764\uFE0F</string>
     <string name="support_card_subtitle">Love the app? Tap to watch a quick ad and support its development.</string>
     <string name="new_update_available">New update available</string>

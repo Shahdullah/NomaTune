@@ -1676,6 +1676,7 @@ private val NoOpAction: () -> Unit = {}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DonateSheet(onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -1701,7 +1702,7 @@ private fun DonateSheet(onDismiss: () -> Unit) {
             )
 
             DonateOptionRow(
-                iconRes = R.drawable.coffee,
+                iconRes = R.drawable.donate_chai,
                 titleRes = R.string.donate_chai,
                 url = "https://www.buymeachai.in/NomaTune",
             )
@@ -1715,13 +1716,13 @@ private fun DonateSheet(onDismiss: () -> Unit) {
             )
 
             DonateOptionRow(
-                iconRes = R.drawable.coffee,
+                iconRes = R.drawable.donate_tea,
                 titleRes = R.string.donate_tea,
                 url = "https://buymeatea.in/idkdon",
             )
 
             DonateOptionRow(
-                iconRes = R.drawable.coffee,
+                iconRes = R.drawable.donate_coffee,
                 titleRes = R.string.donate_coffee,
                 url = "https://buymeacoffee.com/idkdon",
             )
@@ -1731,6 +1732,7 @@ private fun DonateSheet(onDismiss: () -> Unit) {
                 titleRes = R.string.donate_ads,
                 subtitleRes = R.string.donate_ads_desc,
                 url = "https://nomatune.vercel.app/support-ad",
+                containerizedIcon = true,
             )
 
             Text(
@@ -1739,6 +1741,20 @@ private fun DonateSheet(onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
+
+            FilledTonalButton(
+                onClick = { uriHandler.openUri("https://github.com/Shahdullah/NomaTune") },
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.star),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(text = stringResource(R.string.donate_star_repo))
+            }
 
             TextButton(
                 onClick = onDismiss,
@@ -1756,46 +1772,65 @@ private fun DonateOptionRow(
     titleRes: Int,
     url: String,
     subtitleRes: Int? = null,
+    containerizedIcon: Boolean = false,
 ) {
     val uriHandler = LocalUriHandler.current
 
     Surface(
         onClick = { uriHandler.openUri(url) },
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
+            modifier = Modifier.padding(AboutSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            ) {
-                Icon(
+            if (containerizedIcon) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(AboutDimensions.RespecterAvatarSize)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            } else {
+                Image(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier
+                        .size(AboutDimensions.RespecterAvatarSize)
+                        .clip(RoundedCornerShape(14.dp)),
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AboutSpacing.xxs / 2),
+            ) {
                 Text(
                     text = stringResource(titleRes),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 if (subtitleRes != null) {
                     Text(
                         text = stringResource(subtitleRes),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
