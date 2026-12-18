@@ -95,6 +95,7 @@ internal class RecapText(private val context: Context) {
         RecapChapter.ALBUMS -> R.string.albums
         RecapChapter.MONTHS -> R.string.recap_months
         RecapChapter.HABITS -> R.string.recap_habits
+        RecapChapter.BADGES -> R.string.recap_badges
         RecapChapter.SUMMARY -> R.string.recap_summary
         RecapChapter.END -> R.string.recap_story_end
     })

@@ -143,7 +143,7 @@ private class RecapPoster(
                 label(text.minutes(entry.milliseconds), 72f, 1610f, 48f, foreground)
                 label(text.plays(entry.plays), 72f, 1680f, 36f, secondary)
             }
-            RecapChapter.SONGS, RecapChapter.ARTISTS, RecapChapter.ALBUMS -> {
+            RecapChapter.SONGS, RecapChapter.ARTISTS, RecapChapter.ALBUMS, RecapChapter.BADGES -> {
                 paragraph(text.chapterTitle(chapter), 72f, 176f, 936, 66f, 2, bold = true)
                 heroArt(entries.firstOrNull(), 370f, 240f)
                 ranked(entries, 700f, 196f)

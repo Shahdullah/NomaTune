@@ -15,6 +15,8 @@ package com.shahdullah.nomatune.recap
 import androidx.room.Dao
 import androidx.room.Query
 
+import com.shahdullah.nomatune.db.entities.BadgeUnlock
+
 // ArchiveTune filters on s.isPodcast and on blocked artists (artist.blockedAt).
 // NomaTune has neither column nor a podcast/blocked-artist feature, so only the
 // play-time guard is kept.
@@ -86,4 +88,11 @@ interface RecapDao {
         FROM event e JOIN song s ON s.id = e.songId WHERE
     """ + RecapPeriod + " GROUP BY day, hour ORDER BY day, hour")
     suspend fun dayHours(start: Long, end: Long): List<RecapDayHourRow>
+
+    /** Section D: badges unlocked inside the recap window, oldest first. */
+    @Query(
+        "SELECT * FROM badge_unlock WHERE unlockedAt >= :start AND unlockedAt < :end " +
+            "ORDER BY unlockedAt ASC",
+    )
+    suspend fun badges(start: Long, end: Long): List<BadgeUnlock>
 }

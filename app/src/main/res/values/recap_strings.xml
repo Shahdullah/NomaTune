@@ -54,6 +54,7 @@
         <item quantity="other">%1$s days</item>
     </plurals>
     <string name="recap_summary">Your music recap</string>
+    <string name="recap_badges">Badges</string>
     <string name="recap_choose_year">Choose a year</string>
     <string name="recap_previous">Previous highlight</string>
     <string name="recap_next">Next highlight</string>

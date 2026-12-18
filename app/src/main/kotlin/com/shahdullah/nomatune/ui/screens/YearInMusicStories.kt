@@ -111,6 +111,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -500,6 +504,41 @@ private fun RecapScene(
                 }
             }
             RecapChapter.MONTHS -> MonthWall(data, text, motion)
+            RecapChapter.BADGES -> {
+                Column(Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight).padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+                    Text(text.chapterTitle(chapter), Modifier.padding(bottom = 8.dp).storyEntrance(motion, blur = 18f).semantics { heading() },
+                        style = storyDisplay(MaterialTheme.typography.displaySmall), fontWeight = FontWeight.Bold, color = Color.White)
+                    data.badges.chunked(3).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowItems.forEachIndexed { column, badge ->
+                                val def = BadgeDefs.firstOrNull { it.id == badge.id }
+                                if (def != null) {
+                                    Column(
+                                        Modifier.weight(1f).storyEntrance(motion, delay = 180 + column * 110, blur = 10f),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            Modifier.size(84.dp).clip(ScallopShape()).background(Color.White.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(def.icon, null, tint = Color.White, modifier = Modifier.size(40.dp))
+                                        }
+                                        Text(stringResource(def.nameRes), color = Color.White, style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).format(
+                                                Instant.ofEpochMilli(badge.unlockedAt).atZone(ZoneId.systemDefault()).toLocalDate()),
+                                            color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
             RecapChapter.SUMMARY -> Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                 Row(Modifier.fillMaxWidth().height(if (landscape) 150.dp else 220.dp).clearAndSetSemantics { }) {
                     data.songs.take(5).forEachIndexed { position, entry ->

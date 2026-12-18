@@ -14,11 +14,12 @@ package com.shahdullah.nomatune.recap
 
 import androidx.compose.runtime.Immutable
 import com.google.common.collect.ImmutableList
+import com.shahdullah.nomatune.db.entities.BadgeUnlock
 import java.time.LocalDate
 
 enum class RecapEntryKind { SONG, ARTIST, ALBUM }
 
-enum class RecapChapter { INTRO, TIME, TRACK, SONGS, ARTISTS, ALBUMS, MONTHS, HABITS, SUMMARY, END }
+enum class RecapChapter { INTRO, TIME, TRACK, SONGS, ARTISTS, ALBUMS, MONTHS, HABITS, BADGES, SUMMARY, END }
 
 @Immutable
 data class RecapEntry(
@@ -48,6 +49,13 @@ data class RecapHabits(
     val hour: Int?,
 )
 
+/** Section D: one badge earned inside the recap window. */
+@Immutable
+data class RecapBadge(
+    val id: String,
+    val unlockedAt: Long,
+)
+
 @Immutable
 data class RecapData(
     val year: Int,
@@ -61,6 +69,7 @@ data class RecapData(
     val albums: ImmutableList<RecapEntry>,
     val months: ImmutableList<RecapMonth>,
     val habits: RecapHabits,
+    val badges: ImmutableList<RecapBadge>,
     val chapters: ImmutableList<RecapChapter>,
 )
 
@@ -127,6 +136,7 @@ internal data class RecapSnapshot(
     val albums: List<RecapRankedRow>,
     val dayHours: List<RecapDayHourRow>,
     val monthlyArtists: List<RecapMonthlyArtistRow>,
+    val badges: List<BadgeUnlock>,
 )
 
 internal data class RecapResult(val data: RecapData, val years: ImmutableList<Int>)

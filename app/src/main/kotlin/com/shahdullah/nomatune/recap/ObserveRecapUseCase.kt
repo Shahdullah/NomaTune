@@ -72,6 +72,7 @@ class ObserveRecapUseCase @Inject constructor(private val repository: RecapRepos
             if (albums.isNotEmpty()) add(RecapChapter.ALBUMS)
             add(RecapChapter.MONTHS)
             add(RecapChapter.HABITS)
+            if (badges.isNotEmpty()) add(RecapChapter.BADGES)
             add(RecapChapter.SUMMARY)
             add(RecapChapter.END)
         }
@@ -87,6 +88,7 @@ class ObserveRecapUseCase @Inject constructor(private val repository: RecapRepos
                     })
             }),
             RecapHabits(days.size, longest, monthly.peak()?.plus(1), weekdays.peak()?.plus(1), hours.peak()),
+            ImmutableList.copyOf(badges.map { RecapBadge(it.id, it.unlockedAt) }),
             ImmutableList.copyOf(chapters),
         )
     }

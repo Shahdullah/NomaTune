@@ -94,6 +94,7 @@ class RecapRepository @Inject constructor(private val database: MusicDatabase) {
                     albums = dao.albums(from, until),
                     dayHours = dao.dayHours(from, until),
                     monthlyArtists = dao.monthlyArtists(from, until),
+                    badges = dao.badges(from, until),
                 )
             }
         }
