@@ -321,7 +321,8 @@ private fun buildReportUrl(error: PlaybackException, details: String): String =
                 appendLine()
                 appendLine("Playback log (last 30 lines):")
                 appendLine(PlaybackLog.tail(30))
-            },
+            // Keep the pre-filled URL comfortably under GitHub's limits.
+            }.take(6_000),
         )
         .build()
         .toString()
