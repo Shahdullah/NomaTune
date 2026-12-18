@@ -10,19 +10,46 @@
  * Do not remove or alter this notice. - Per GPL-3.0 Section 4 & Section 5
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package com.shahdullah.nomatune.ui.screens.settings
 
-import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,93 +57,62 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import com.shahdullah.nomatune.BuildConfig
 import com.shahdullah.nomatune.LocalPlayerAwareWindowInsets
 import com.shahdullah.nomatune.R
 import com.shahdullah.nomatune.ui.component.IconButton
+import com.shahdullah.nomatune.ui.player.EditorialMorphShape
 import com.shahdullah.nomatune.ui.utils.backToMain
-import com.shahdullah.nomatune.utils.Updater
+import com.shahdullah.nomatune.viewmodels.AboutContributorUiCollection
 import com.shahdullah.nomatune.viewmodels.AboutContributorsUiState
+import com.shahdullah.nomatune.viewmodels.AboutDependencyLicenseUiCollection
 import com.shahdullah.nomatune.viewmodels.AboutDependencyLicensesUiState
 import com.shahdullah.nomatune.viewmodels.AboutDialog
 import com.shahdullah.nomatune.viewmodels.AboutLinkCollection
+import com.shahdullah.nomatune.viewmodels.AboutLinkEmphasis
 import com.shahdullah.nomatune.viewmodels.AboutLinkUiModel
 import com.shahdullah.nomatune.viewmodels.AboutScreenEffect
 import com.shahdullah.nomatune.viewmodels.AboutScreenState
+import com.shahdullah.nomatune.viewmodels.AboutTranslationContributorUiCollection
+import com.shahdullah.nomatune.viewmodels.AboutTranslationContributorsUiState
+import com.shahdullah.nomatune.viewmodels.AboutUiModel
 import com.shahdullah.nomatune.viewmodels.AboutViewModel
 import com.shahdullah.nomatune.viewmodels.TeamMember
-import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.headers
-import io.ktor.client.statement.bodyAsText
-import kotlinx.coroutines.launch
-import org.json.JSONObject
-
-@Composable
-private fun OutlinedIconChip(
-    iconRes: Int,
-    contentDescription: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        onClick = onClick,
-        modifier = modifier,
-        shape = CircleShape,
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            modifier = Modifier
-                .padding(8.dp)
-                .size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun AboutBadge(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.secondary,
-        modifier = Modifier
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.secondary,
-                shape = CircleShape,
-            )
-            .padding(
-                horizontal = 6.dp,
-                vertical = 2.dp,
-            ),
-    )
-}
+import com.shahdullah.nomatune.viewmodels.TeamMemberCollection
+import kotlin.math.floor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,16 +120,9 @@ fun AboutScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
-    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val viewModel: AboutViewModel = hiltViewModel()
     val state by viewModel.state.collectAsState()
-    val httpClient = remember { HttpClient() }
-    DisposableEffect(Unit) {
-        onDispose { httpClient.close() }
-    }
-    var isCheckingUpdate by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
@@ -164,351 +153,383 @@ fun AboutScreen(
             )
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .verticalScroll(rememberScrollState())
-                .fillMaxWidth()
-                .padding(innerPadding)
-                .windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-                    )
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            when (val current = state) {
-                is AboutScreenState.Success -> {
-                    val model = current.model
-
-                    Spacer(
-                        Modifier
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                            .heightIn(max = 16.dp)
-                    )
-
-                    Image(
-                        painter = painterResource(R.drawable.about_splash),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(160.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black)
-                            .clickable { },
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text(
-                            text = "NomaTune",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .verticalScroll(rememberScrollState())
+                    .padding(innerPadding)
+                    .windowInsetsPadding(
+                        LocalPlayerAwareWindowInsets.current.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                         )
-                    }
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AboutSpacing.lg),
+            ) {
+                when (val current = state) {
+                    is AboutScreenState.Success -> {
+                        val model = current.model
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AboutBadge(text = model.versionName)
-
-                        model.buildHash?.let {
-                            Spacer(Modifier.width(4.dp))
-                            AboutBadge(text = it)
+                        AboutContentContainer {
+                            AboutHero(model = model)
                         }
 
-                        Spacer(Modifier.width(4.dp))
-                        AboutBadge(text = model.buildVariant)
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row {
-                        IconButton(
-                            onClick = { uriHandler.openUri("https://github.com/Shahdullah/NomaTune") },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.github),
-                                contentDescription = stringResource(R.string.about_content_desc_github)
-                            )
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = { uriHandler.openUri("https://nomatune.vercel.app") },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.website),
-                                contentDescription = stringResource(R.string.about_content_desc_website)
-                            )
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = { uriHandler.openUri("https://t.me/NomaTuneGC") },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.telegram),
-                                contentDescription = stringResource(R.string.about_content_desc_telegram)
-                            )
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = { uriHandler.openUri("https://www.buymeachai.in/NomaTune") },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.coffee),
-                                contentDescription = stringResource(R.string.about_content_desc_donate)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                uriHandler.openUri("https://www.buymeachai.in/NomaTune")
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.coffee),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Buy Me a Chai")
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    isCheckingUpdate = true
-                                    try {
-                                        val response = httpClient.get("https://api.github.com/repos/Shahdullah/NomaTune/releases/latest") {
-                                            headers { append("Accept", "application/vnd.github+json") }
-                                        }
-                                        val body = response.bodyAsText()
-                                        val json = JSONObject(body)
-                                        val tagName = json.optString("tag_name", "")
-                                        val htmlUrl = json.optString("html_url", "")
-                                        val latestVersion = tagName.removePrefix("v")
-                                        if (latestVersion.isNotBlank() && Updater.isUpdateAvailable(latestVersion, BuildConfig.VERSION_NAME) && htmlUrl.isNotBlank()) {
-                                            uriHandler.openUri(htmlUrl)
-                                        } else {
-                                            Toast.makeText(context, "You're up to date!", Toast.LENGTH_SHORT).show()
-                                        }
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, "Failed to check for updates", Toast.LENGTH_SHORT).show()
-                                    } finally {
-                                        isCheckingUpdate = false
-                                    }
-                                }
-                            },
-                            enabled = !isCheckingUpdate,
-                        ) {
-                            if (isCheckingUpdate) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text("Check for Updates")
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    AboutLinksGrid(
-                        links = model.primaryLinks,
-                        onOpenUri = uriHandler::openUri,
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    SectionHeader(
-                        title = stringResource(R.string.about_project),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    ProjectLicenseTile(
-                        onClick = viewModel::openDependencyLicenses,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    SectionHeader(
-                        title = stringResource(R.string.about_lead_developer),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    LeadDeveloperCard(
-                        member = model.leadDeveloper,
-                        onOpenUri = uriHandler::openUri,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    SectionHeader(
-                        title = stringResource(R.string.about_respecter),
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        trailing = {
-                            Icon(
-                                painter = painterResource(R.drawable.favorite),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        repeat(model.respecters.size) { index ->
-                            RespecterCard(
-                                member = model.respecters[index],
+                        AboutContentContainer {
+                            AboutLinksSection(
+                                links = model.primaryLinks,
                                 onOpenUri = uriHandler::openUri,
                             )
                         }
-                    }
 
-                    Spacer(Modifier.height(24.dp))
-
-                    SectionHeader(
-                        title = stringResource(R.string.about_credits),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = stringResource(R.string.about_credits_archive_tune),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    SectionHeader(
-                        title = stringResource(R.string.about_contributors),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    ContributorsSection(
-                        state = model.contributorsState,
-                        readMoreUrl = model.contributorsReadMoreUrl,
-                        onOpenUri = uriHandler::openUri,
-                        onRetry = viewModel::retryContributors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    if (model.activeDialog == AboutDialog.DEPENDENCY_LICENSES) {
-                        DependencyLicensesDialog(
-                            state = model.dependencyLicensesState,
-                            onDismiss = viewModel::dismissDialog,
-                            onRetry = viewModel::retryDependencyLicenses,
-                        )
-                    }
-                }
-
-                is AboutScreenState.Error -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(current.messageResId),
-                                style = MaterialTheme.typography.bodyMedium,
+                        AboutContentContainer {
+                            AboutProjectSection(
+                                onOpenTranslationContributors = viewModel::openTranslationContributors,
+                                onOpenDependencyLicenses = viewModel::openDependencyLicenses,
                             )
-                            TextButton(onClick = viewModel::retryContributors) {
-                                Text(stringResource(R.string.retry))
-                            }
+                        }
+
+                        AboutContentContainer {
+                            LeadDeveloperSpotlight(
+                                member = model.leadDeveloper,
+                                onOpenUri = uriHandler::openUri,
+                            )
+                        }
+
+                        AboutContentContainer {
+                            RespecterSection(
+                                members = model.respecters,
+                                onOpenUri = uriHandler::openUri,
+                            )
+                        }
+
+                        AboutContentContainer {
+                            ContributorsSection(
+                                state = model.contributorsState,
+                                readMoreUrl = model.contributorsReadMoreUrl,
+                                onOpenProfile = uriHandler::openUri,
+                                onRetry = viewModel::retryContributors,
+                            )
+                        }
+
+                        Spacer(Modifier.height(AboutSpacing.lg))
+                    }
+
+                    is AboutScreenState.Error -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ContributorStatusContent(
+                                message = stringResource(current.messageResId),
+                                onRetry = viewModel::retryContributors,
+                            )
+                        }
+                    }
+
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 240.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ContainedLoadingIndicator()
                         }
                     }
                 }
+            }
 
-                else -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
+            val model = (state as? AboutScreenState.Success)?.model
+            if (model != null) {
+                AboutFullScreenDialogs(
+                    model = model,
+                    onDismiss = viewModel::dismissDialog,
+                    onRetryTranslationContributors = viewModel::retryTranslationContributors,
+                    onRetryDependencyLicenses = viewModel::retryDependencyLicenses,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AboutLinksGrid(
+private fun AboutContentContainer(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .widthIn(max = AboutDimensions.ScreenContentMaxWidth)
+                    .fillMaxWidth(),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AboutHero(
+    model: AboutUiModel,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = AboutSpacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
+    ) {
+        Spacer(
+            Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .heightIn(max = 16.dp)
+        )
+
+        AboutHeroEmblem()
+        Text(
+            text = stringResource(model.appNameResId),
+            style = MaterialTheme.typography.displaySmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { heading() },
+        )
+        AboutBuildMetadata(
+            versionName = model.versionName,
+            buildHash = model.buildHash,
+            buildVariant = model.buildVariant,
+        )
+    }
+}
+
+@Composable
+private fun AboutHeroEmblem(modifier: Modifier = Modifier) {
+    val motion = MaterialTheme.motionScheme
+    val morphs =
+        remember {
+            List(EmblemPolygons.size) { index ->
+                Morph(EmblemPolygons[index], EmblemPolygons[(index + 1) % EmblemPolygons.size])
+            }
+        }
+    val backdropShape = MaterialShapes.SoftBurst.toShape()
+    var shapeStep by remember { mutableIntStateOf(0) }
+    val morphProgress = remember { androidx.compose.animation.core.Animatable(shapeStep.toFloat()) }
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) AboutMotion.EmblemPressedScale else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "aboutEmblemPress",
+    )
+    val rotationTransition = rememberInfiniteTransition(label = "aboutEmblemRotation")
+    val rotation by rotationTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = AboutMotion.EmblemRotationMillis, easing = LinearEasing),
+            ),
+        label = "aboutEmblemRotationValue",
+    )
+    val morphSpec = motion.slowSpatialSpec<Float>()
+
+    LaunchedEffect(shapeStep) {
+        morphProgress.animateTo(shapeStep.toFloat(), morphSpec)
+    }
+
+    val backdropColor = MaterialTheme.colorScheme.tertiaryContainer
+    val emblemColor = MaterialTheme.colorScheme.primary
+    val iconTint = MaterialTheme.colorScheme.onPrimary
+    val iconColorFilter = remember(iconTint) { ColorFilter.tint(iconTint) }
+
+    Box(
+        modifier =
+            modifier
+                .size(AboutDimensions.EmblemBackdropSize)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }.pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            pressed = true
+                            tryAwaitRelease()
+                            pressed = false
+                        },
+                        onTap = { shapeStep += 1 },
+                    )
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = -rotation
+                        shape = backdropShape
+                        clip = true
+                    }.background(backdropColor),
+        )
+        Box(
+            modifier =
+                Modifier
+                    .size(AboutDimensions.EmblemSize)
+                    .graphicsLayer {
+                        val value = morphProgress.value
+                        val segment = floor(value).toInt()
+                        rotationZ = rotation
+                        shape = EditorialMorphShape(morphs[segment.mod(morphs.size)], value - segment)
+                        clip = true
+                    }.background(emblemColor),
+        )
+        Image(
+            painter = painterResource(R.drawable.about_splash),
+            contentDescription = null,
+            colorFilter = iconColorFilter,
+            modifier = Modifier.size(AboutDimensions.EmblemIconSize),
+        )
+    }
+}
+
+@Composable
+private fun AboutBuildMetadata(
+    versionName: String,
+    buildHash: String?,
+    buildVariant: String,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(AboutSpacing.xs, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+    ) {
+        AboutMetadataPill(
+            text = versionName,
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            emphasized = true,
+        )
+        buildHash?.let { hash ->
+            AboutMetadataPill(
+                text = hash,
+                shape = MaterialTheme.shapes.medium,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        AboutMetadataPill(
+            text = buildVariant,
+            shape = MaterialTheme.shapes.medium,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}
+
+@Composable
+private fun AboutMetadataPill(
+    text: String,
+    shape: Shape,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+) {
+    Surface(
+        modifier = modifier.heightIn(min = AboutDimensions.MetadataPillHeight),
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                style =
+                    if (emphasized) {
+                        MaterialTheme.typography.labelLargeEmphasized
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutSectionHeading(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = AboutSpacing.xxs)
+                .heightIn(min = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+        )
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun AboutLinksSection(
     links: AboutLinkCollection,
     onOpenUri: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm - AboutSpacing.xxs),
     ) {
-        var index = 0
-        while (index < links.size) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(2) { slot ->
-                    val linkIndex = index + slot
-                    if (linkIndex < links.size) {
-                        val link = links[linkIndex]
-                        AboutLinkTile(
-                            link = link,
-                            onClick = { onOpenUri(link.url) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
+        AboutSectionHeading(title = stringResource(R.string.about_section_links))
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val columns = if (maxWidth >= AboutDimensions.WideLayoutBreakpoint) links.size.coerceAtLeast(1) else 3
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = columns,
+                horizontalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+            ) {
+                repeat(links.size) { index ->
+                    AboutLinkTile(
+                        link = links[index],
+                        onOpenUri = onOpenUri,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
-            index += 2
         }
     }
 }
@@ -516,32 +537,53 @@ private fun AboutLinksGrid(
 @Composable
 private fun AboutLinkTile(
     link: AboutLinkUiModel,
-    onClick: () -> Unit,
+    onOpenUri: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedCard(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) AboutDimensions.TilePressedCorner else AboutDimensions.TileCorner,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "aboutLinkTileCorner",
+    )
+    val (containerColor, contentColor) =
+        when (link.emphasis) {
+            AboutLinkEmphasis.PRIMARY -> {
+                MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+            }
+
+            AboutLinkEmphasis.ACCENT -> {
+                MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+            }
+
+            AboutLinkEmphasis.STANDARD -> {
+                MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
+            }
+        }
+
+    Surface(
+        onClick = { onOpenUri(link.url) },
+        modifier = modifier.heightIn(min = AboutDimensions.LinkTileMinHeight),
+        shape = RoundedCornerShape(corner),
+        color = containerColor,
+        contentColor = contentColor,
+        interactionSource = interactionSource,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(horizontal = AboutSpacing.xs, vertical = AboutSpacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AboutSpacing.xs, Alignment.CenterVertically),
         ) {
             Icon(
                 painter = painterResource(link.iconResId),
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp),
             )
             Text(
                 text = stringResource(link.labelResId),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -550,132 +592,256 @@ private fun AboutLinkTile(
 }
 
 @Composable
-private fun ProjectLicenseTile(
+private fun AboutProjectSection(
+    onOpenTranslationContributors: () -> Unit,
+    onOpenDependencyLicenses: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val translationBadge = MaterialShapes.Cookie6Sided.toShape()
+    val licenseBadge = MaterialShapes.Cookie4Sided.toShape()
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm - AboutSpacing.xxs),
+    ) {
+        AboutSectionHeading(title = stringResource(R.string.about_project))
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+        ) {
+            AboutProjectTile(
+                title = stringResource(R.string.about_translations),
+                summary = stringResource(R.string.about_translations_summary),
+                iconResId = R.drawable.translate,
+                badgeShape = translationBadge,
+                badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                badgeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                onClick = onOpenTranslationContributors,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+            )
+            AboutProjectTile(
+                title = stringResource(R.string.about_open_source_licenses),
+                summary = stringResource(R.string.about_open_source_licenses_summary),
+                iconResId = R.drawable.info,
+                badgeShape = licenseBadge,
+                badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                badgeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                onClick = onOpenDependencyLicenses,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutProjectTile(
+    title: String,
+    summary: String,
+    iconResId: Int,
+    badgeShape: Shape,
+    badgeColor: Color,
+    badgeContentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedCard(
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val motion = MaterialTheme.motionScheme
+    val corner by animateDpAsState(
+        targetValue = if (pressed) AboutDimensions.TilePressedCorner else AboutDimensions.ProjectTileCorner,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "aboutProjectTileCorner",
+    )
+    val badgeRotation by animateFloatAsState(
+        targetValue = if (pressed) AboutMotion.BadgePressedRotation else 0f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "aboutProjectBadgeRotation",
+    )
+
+    Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
+        modifier = modifier.heightIn(min = AboutDimensions.ProjectTileMinHeight),
+        shape = RoundedCornerShape(corner),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        interactionSource = interactionSource,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(AboutSpacing.sm + AboutSpacing.xxs),
+            verticalArrangement = Arrangement.spacedBy(AboutSpacing.xxs),
         ) {
-            Icon(
-                painter = painterResource(R.drawable.lock),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.size(AboutDimensions.ProjectBadgeSize),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = badgeRotation
+                                    shape = badgeShape
+                                    clip = true
+                                }.background(badgeColor),
+                    )
+                    Icon(
+                        painter = painterResource(iconResId),
+                        contentDescription = null,
+                        tint = badgeContentColor,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Icon(
+                    painter = painterResource(R.drawable.arrow_forward),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(AboutSpacing.xs))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(R.string.about_open_source_licenses),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun SectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(12.dp))
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        trailing?.let {
-            Spacer(Modifier.width(8.dp))
-            it()
-        }
-    }
-}
-
-@Composable
-private fun LeadDeveloperCard(
+private fun LeadDeveloperSpotlight(
     member: TeamMember,
     onOpenUri: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(24.dp),
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val profileUrl = member.profileUrl
+
+    Surface(
+        onClick = { profileUrl?.let(onOpenUri) },
+        enabled = !profileUrl.isNullOrBlank(),
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        interactionSource = interactionSource,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(AboutSpacing.md - AboutSpacing.xxs),
+            verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
         ) {
-            AsyncImage(
-                model = member.avatarUrl,
-                contentDescription = member.name,
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = CircleShape
-                    )
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = member.name,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                text = stringResource(member.positionResId),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary,
-            )
-
-            Spacer(Modifier.height(12.dp))
-
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(AboutSpacing.sm + AboutSpacing.xxs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                repeat(member.links.size) { linkIndex ->
-                    val link = member.links[linkIndex]
-                    OutlinedIconChip(
-                        iconRes = link.iconResId,
-                        contentDescription = stringResource(link.labelResId),
-                        onClick = { onOpenUri(link.url) },
+                AboutMorphAvatar(
+                    avatarUrl = member.avatarUrl,
+                    pressed = pressed,
+                    restPolygon = MaterialShapes.Cookie12Sided,
+                    pressedPolygon = MaterialShapes.Circle,
+                    size = AboutDimensions.SpotlightAvatarSize,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(AboutSpacing.xxs / 2),
+                ) {
+                    Text(
+                        text = stringResource(R.string.about_lead_developer),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = member.name,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(member.positionResId),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (member.links.size > 0) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+                ) {
+                    repeat(member.links.size) { index ->
+                        val link = member.links[index]
+                        FilledIconButton(
+                            onClick = { onOpenUri(link.url) },
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
+                        ) {
+                            Icon(
+                                painter = painterResource(link.iconResId),
+                                contentDescription = stringResource(link.labelResId),
+                                modifier = Modifier.size(IconButtonDefaults.mediumIconSize()),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RespecterSection(
+    members: TeamMemberCollection,
+    onOpenUri: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm - AboutSpacing.xxs),
+    ) {
+        AboutSectionHeading(
+            title = stringResource(R.string.about_respecter),
+            trailing = {
+                Icon(
+                    painter = painterResource(R.drawable.favorite),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(24.dp),
+                )
+            },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(AboutSpacing.xs)) {
+            repeat(members.size) { index ->
+                RespecterCard(
+                    member = members[index],
+                    onOpenUri = onOpenUri,
+                )
             }
         }
     }
@@ -687,41 +853,38 @@ private fun RespecterCard(
     onOpenUri: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     val profileUrl = member.profileUrl
-    Card(
+
+    Surface(
         onClick = { profileUrl?.let(onOpenUri) },
         enabled = !profileUrl.isNullOrBlank(),
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        interactionSource = interactionSource,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(AboutSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AsyncImage(
-                model = member.avatarUrl,
-                contentDescription = member.name,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            AboutMorphAvatar(
+                avatarUrl = member.avatarUrl,
+                pressed = pressed,
+                restPolygon = MaterialShapes.Circle,
+                pressedPolygon = MaterialShapes.Cookie9Sided,
+                size = AboutDimensions.RespecterAvatarSize,
             )
-
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(AboutSpacing.xxs / 2),
             ) {
                 Text(
                     text = member.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -729,186 +892,769 @@ private fun RespecterCard(
                     text = stringResource(member.positionResId),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            MemberLinkButtons(
+                links = member.links,
+                onOpenUri = onOpenUri,
+                horizontalArrangement = Arrangement.spacedBy(AboutSpacing.xxs, Alignment.End),
+                modifier = Modifier.widthIn(max = AboutDimensions.MemberLinksMaxWidth),
+            )
+        }
+    }
+}
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(member.links.size) { linkIndex ->
-                    val link = member.links[linkIndex]
-                    OutlinedIconChip(
-                        iconRes = link.iconResId,
-                        contentDescription = stringResource(link.labelResId),
-                        onClick = { onOpenUri(link.url) },
-                    )
-                }
+@Composable
+private fun MemberLinkButtons(
+    links: AboutLinkCollection,
+    onOpenUri: (String) -> Unit,
+    horizontalArrangement: Arrangement.Horizontal,
+    modifier: Modifier = Modifier,
+) {
+    if (links.size == 0) return
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = horizontalArrangement,
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.xxs),
+    ) {
+        repeat(links.size) { index ->
+            val link = links[index]
+            FilledTonalIconButton(
+                onClick = { onOpenUri(link.url) },
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(IconButtonDefaults.smallContainerSize()),
+            ) {
+                Icon(
+                    painter = painterResource(link.iconResId),
+                    contentDescription = stringResource(link.labelResId),
+                    modifier = Modifier.size(IconButtonDefaults.smallIconSize()),
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AboutMorphAvatar(
+    avatarUrl: String,
+    pressed: Boolean,
+    restPolygon: RoundedPolygon,
+    pressedPolygon: RoundedPolygon,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val morph = remember(restPolygon, pressedPolygon) { Morph(restPolygon, pressedPolygon) }
+    val progress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "aboutAvatarMorph",
+    )
+
+    AsyncImage(
+        model = avatarUrl,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier =
+            modifier
+                .size(size)
+                .graphicsLayer {
+                    shape = EditorialMorphShape(morph, progress.coerceIn(0f, 1f))
+                    clip = true
+                }.background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    )
+}
+
+@Composable
+private fun AboutCountBadge(
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.heightIn(min = AboutDimensions.CountBadgeSize),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Box(
+            modifier = Modifier.widthIn(min = AboutDimensions.CountBadgeSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun ContributorsSection(
     state: AboutContributorsUiState,
     readMoreUrl: String,
-    onOpenUri: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (state) {
-        is AboutContributorsUiState.Loading -> {
-            Box(
-                modifier = modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            }
-        }
-
-        is AboutContributorsUiState.Success -> {
-            Column(
-                modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm - AboutSpacing.xxs),
+    ) {
+        AboutSectionHeading(
+            title = stringResource(R.string.about_contributors),
+            trailing =
+                (state as? AboutContributorsUiState.Success)?.let { success ->
+                    { AboutCountBadge(count = success.contributors.size) }
+                },
+        )
+        when (state) {
+            AboutContributorsUiState.Loading -> {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = AboutDimensions.ContributorStatusMinHeight),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    repeat(state.contributors.size) { index ->
-                        val contributor = state.contributors[index]
-                        AsyncImage(
-                            model = contributor.avatarUrl,
-                            contentDescription = contributor.login,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { onOpenUri(contributor.profileUrl) },
-                        )
-                    }
-                }
-
-                OutlinedButton(onClick = { onOpenUri(readMoreUrl) }) {
-                    Text(stringResource(R.string.about_see_all_contributors))
+                    ContainedLoadingIndicator()
                 }
             }
-        }
 
-        is AboutContributorsUiState.Empty -> Unit
-
-        is AboutContributorsUiState.Error -> {
-            Row(
-                modifier = modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(state.messageResId),
-                    style = MaterialTheme.typography.bodyMedium,
+            AboutContributorsUiState.Empty -> {
+                ContributorStatusContent(
+                    message = stringResource(R.string.no_results_found),
+                    onRetry = onRetry,
                 )
-                TextButton(onClick = onRetry) {
-                    Text(stringResource(R.string.retry))
-                }
+            }
+
+            is AboutContributorsUiState.Error -> {
+                ContributorStatusContent(
+                    message = stringResource(state.messageResId),
+                    onRetry = onRetry,
+                )
+            }
+
+            is AboutContributorsUiState.Success -> {
+                ContributorGrid(
+                    contributors = state.contributors,
+                    readMoreUrl = readMoreUrl,
+                    onOpenProfile = onOpenProfile,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DependencyLicensesDialog(
-    state: AboutDependencyLicensesUiState,
-    onDismiss: () -> Unit,
+private fun ContributorStatusContent(
+    message: String,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.about_open_source_licenses)) },
-        text = {
-            when (state) {
-                is AboutDependencyLicensesUiState.Loading -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = "Loading…",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = AboutDimensions.ContributorStatusMinHeight)
+                    .padding(AboutSpacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm, Alignment.CenterVertically),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Button(
+                onClick = onRetry,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(text = stringResource(R.string.retry))
+            }
+        }
+    }
+}
 
-                is AboutDependencyLicensesUiState.Success -> {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 420.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(state.licenses.size) { index ->
-                            val license = state.licenses[index]
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = license.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
+@Composable
+private fun ContributorGrid(
+    contributors: AboutContributorUiCollection,
+    readMoreUrl: String,
+    onOpenProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            BoxWithConstraints(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(AboutSpacing.xs),
+            ) {
+                val spacing = AboutSpacing.xxs
+                val columns = (maxWidth / AboutDimensions.ContributorCellMinWidth).toInt().coerceAtLeast(3)
+                val rowCount = (contributors.size + columns - 1) / columns
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(spacing),
+                ) {
+                    repeat(rowCount) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing),
+                        ) {
+                            repeat(columns) { column ->
+                                val index = row * columns + column
+                                if (index < contributors.size) {
+                                    val contributor = contributors[index]
+                                    ContributorCell(
+                                        login = contributor.login,
+                                        avatarUrl = contributor.avatarUrl,
+                                        onClick = { onOpenProfile(contributor.profileUrl) },
                                         modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    license.version?.let { version ->
-                                        Text(
-                                            text = version,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                license.licenses?.let { names ->
-                                    Text(
-                                        text = names,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+        OutlinedButton(
+            onClick = { onOpenProfile(readMoreUrl) },
+            shapes = ButtonDefaults.shapes(),
+            modifier =
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .heightIn(min = ButtonDefaults.MinHeight),
+        ) {
+            Text(text = stringResource(R.string.about_see_all_contributors))
+            Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+            Icon(
+                painter = painterResource(R.drawable.arrow_forward),
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize),
+            )
+        }
+    }
+}
 
-                is AboutDependencyLicensesUiState.Empty -> {
+@Composable
+private fun ContributorCell(
+    login: String,
+    avatarUrl: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    Column(
+        modifier =
+            modifier
+                .clip(MaterialTheme.shapes.large)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    onClick = onClick,
+                ).padding(vertical = AboutSpacing.xs, horizontal = AboutSpacing.xxs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AboutSpacing.xs),
+    ) {
+        AboutMorphAvatar(
+            avatarUrl = avatarUrl,
+            pressed = pressed,
+            restPolygon = MaterialShapes.Circle,
+            pressedPolygon = MaterialShapes.Cookie9Sided,
+            size = AboutDimensions.ContributorAvatarSize,
+        )
+        Text(
+            text = login,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun AboutFullScreenDialogs(
+    model: AboutUiModel,
+    onDismiss: () -> Unit,
+    onRetryTranslationContributors: () -> Unit,
+    onRetryDependencyLicenses: () -> Unit,
+) {
+    when (model.activeDialog) {
+        AboutDialog.NONE -> {
+            Unit
+        }
+
+        AboutDialog.TRANSLATION_CONTRIBUTORS -> {
+            AboutFullScreenDialog(
+                title = stringResource(R.string.about_contributor_translation),
+                onDismiss = onDismiss,
+            ) { modifier ->
+                TranslationContributorsDialogContent(
+                    state = model.translationContributorsState,
+                    onRetry = onRetryTranslationContributors,
+                    modifier = modifier,
+                )
+            }
+        }
+
+        AboutDialog.DEPENDENCY_LICENSES -> {
+            AboutFullScreenDialog(
+                title = stringResource(R.string.about_license),
+                onDismiss = onDismiss,
+            ) { modifier ->
+                DependencyLicensesDialogContent(
+                    state = model.dependencyLicensesState,
+                    onRetry = onRetryDependencyLicenses,
+                    modifier = modifier,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AboutFullScreenDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = title,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    navigationIcon = {
+                        androidx.compose.material3.IconButton(onClick = onDismiss) {
+                            Icon(
+                                painter = painterResource(R.drawable.close),
+                                contentDescription = stringResource(R.string.close_dialog),
+                            )
+                        }
+                    },
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        ),
+                )
+            },
+        ) { innerPadding ->
+            content(
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TranslationContributorsDialogContent(
+    state: AboutTranslationContributorsUiState,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        AboutTranslationContributorsUiState.Loading -> {
+            DialogStatusContent(
+                message = stringResource(R.string.loading),
+                showRetry = false,
+                onRetry = onRetry,
+                modifier = modifier,
+            )
+        }
+
+        AboutTranslationContributorsUiState.Empty -> {
+            DialogStatusContent(
+                message = stringResource(R.string.no_results_found),
+                showRetry = true,
+                onRetry = onRetry,
+                modifier = modifier,
+            )
+        }
+
+        is AboutTranslationContributorsUiState.Error -> {
+            DialogStatusContent(
+                message = stringResource(state.messageResId),
+                showRetry = true,
+                onRetry = onRetry,
+                modifier = modifier,
+            )
+        }
+
+        is AboutTranslationContributorsUiState.Success -> {
+            TranslationContributorList(
+                contributors = state.contributors,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DependencyLicensesDialogContent(
+    state: AboutDependencyLicensesUiState,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        AboutDependencyLicensesUiState.Loading -> {
+            DialogStatusContent(
+                message = stringResource(R.string.loading),
+                showRetry = false,
+                onRetry = onRetry,
+                modifier = modifier,
+            )
+        }
+
+        AboutDependencyLicensesUiState.Empty -> {
+            DialogStatusContent(
+                message = stringResource(R.string.no_results_found),
+                showRetry = true,
+                onRetry = onRetry,
+                modifier = modifier,
+            )
+        }
+
+        is AboutDependencyLicensesUiState.Error -> {
+            DialogStatusContent(
+                message = stringResource(state.messageResId),
+                showRetry = true,
+                onRetry = onRetry,
+                modifier = modifier,
+            )
+        }
+
+        is AboutDependencyLicensesUiState.Success -> {
+            DependencyLicenseList(
+                licenses = state.licenses,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DialogStatusContent(
+    message: String,
+    showRetry: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(AboutSpacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (!showRetry) {
+            LoadingIndicator(modifier = Modifier.size(40.dp))
+        }
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = AboutSpacing.sm),
+        )
+        if (showRetry) {
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.padding(top = AboutSpacing.sm),
+            ) {
+                Text(text = stringResource(R.string.retry))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslationContributorList(
+    contributors: AboutTranslationContributorUiCollection,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = AboutDimensions.DialogContentMaxWidth)
+                    .fillMaxWidth(),
+            contentPadding = AboutDimensions.DialogListPadding,
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
+            items(
+                count = contributors.size,
+                key = { index -> contributors[index].language },
+                contentType = { "translation_contributor" },
+            ) { index ->
+                val contributor = contributors[index]
+                TranslationContributorListItem(
+                    language = contributor.language,
+                    contributors = contributor.contributors,
+                    index = index,
+                    itemCount = contributors.size,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslationContributorListItem(
+    language: String,
+    contributors: String?,
+    index: Int,
+    itemCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    SegmentedListItem(
+        onClick = NoOpAction,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = itemCount),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = if (contributors == null) 64.dp else 76.dp),
+        colors = AboutListItemDefaults.colors(),
+        leadingContent = {
+            AboutLeadingIcon(iconResId = R.drawable.language)
+        },
+        supportingContent =
+            contributors?.let { contributorNames ->
+                {
                     Text(
-                        text = "No licenses found",
+                        text = contributorNames,
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                is AboutDependencyLicensesUiState.Error -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(state.messageResId),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        TextButton(onClick = onRetry) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
-            }
+            },
+        content = {
+            Text(
+                text = language,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
     )
 }
+
+@Composable
+private fun DependencyLicenseList(
+    licenses: AboutDependencyLicenseUiCollection,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = AboutDimensions.DialogContentMaxWidth)
+                    .fillMaxWidth(),
+            contentPadding = AboutDimensions.DialogListPadding,
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
+            items(
+                count = licenses.size,
+                key = { index -> "${licenses[index].name}:${licenses[index].version.orEmpty()}:$index" },
+                contentType = { "dependency_license" },
+            ) { index ->
+                val dependency = licenses[index]
+                DependencyLicenseListItem(
+                    name = dependency.name,
+                    version = dependency.version,
+                    licenses = dependency.licenses,
+                    index = index,
+                    itemCount = licenses.size,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DependencyLicenseListItem(
+    name: String,
+    version: String?,
+    licenses: String?,
+    index: Int,
+    itemCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    SegmentedListItem(
+        onClick = NoOpAction,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = itemCount),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp),
+        colors = AboutListItemDefaults.colors(),
+        leadingContent = {
+            AboutLeadingIcon(iconResId = R.drawable.info)
+        },
+        overlineContent =
+            version?.let { versionName ->
+                {
+                    Text(
+                        text = versionName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+        supportingContent = {
+            Text(
+                text = licenses ?: stringResource(R.string.about_license_unknown),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        content = {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
+}
+
+@Composable
+private fun AboutLeadingIcon(
+    iconResId: Int,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Icon(
+            painter = painterResource(iconResId),
+            contentDescription = null,
+            modifier =
+                Modifier
+                    .padding(AboutSpacing.sm)
+                    .size(20.dp),
+        )
+    }
+}
+
+private val EmblemPolygons =
+    listOf(
+        MaterialShapes.Cookie9Sided,
+        MaterialShapes.Clover8Leaf,
+        MaterialShapes.Sunny,
+        MaterialShapes.Cookie12Sided,
+    )
+
+private object AboutDimensions {
+    val ScreenContentMaxWidth = 840.dp
+    val DialogContentMaxWidth = 920.dp
+    val WideLayoutBreakpoint = 600.dp
+    val DialogListPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+    val EmblemBackdropSize = 184.dp
+    val EmblemSize = 136.dp
+    val EmblemIconSize = 72.dp
+    val MetadataPillHeight = 32.dp
+    val TileCorner = 28.dp
+    val ProjectTileCorner = 32.dp
+    val TilePressedCorner = 14.dp
+    val LinkTileMinHeight = 88.dp
+    val ProjectTileMinHeight = 156.dp
+    val ProjectBadgeSize = 52.dp
+    val SpotlightAvatarSize = 96.dp
+    val RespecterAvatarSize = 56.dp
+    val MemberLinksMaxWidth = 96.dp
+    val CountBadgeSize = 32.dp
+    val ContributorStatusMinHeight = 160.dp
+    val ContributorCellMinWidth = 84.dp
+    val ContributorAvatarSize = 52.dp
+}
+
+private object AboutSpacing {
+    val xxs = 4.dp
+    val xs = 8.dp
+    val sm = 16.dp
+    val md = 24.dp
+    val lg = 32.dp
+}
+
+private object AboutMotion {
+    const val EmblemRotationMillis = 24_000
+    const val EmblemPressedScale = 0.92f
+    const val BadgePressedRotation = 45f
+}
+
+private object AboutListItemDefaults {
+    @Composable
+    fun colors() =
+        ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
+}
+
+private val NoOpAction: () -> Unit = {}
