@@ -45,8 +45,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.PlaybackException
 import android.widget.Toast
+import com.shahdullah.nomatune.BuildConfig
 import com.shahdullah.nomatune.MainActivity
 import com.shahdullah.nomatune.R
+import com.shahdullah.nomatune.playback.PlaybackLog
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.shahdullah.nomatune.constants.DataSyncIdKey
 import com.shahdullah.nomatune.constants.InnerTubeCookieKey
 import com.shahdullah.nomatune.innertube.utils.hasYouTubeLoginCookie
@@ -134,6 +139,10 @@ fun PlaybackError(
                 }
             }.trim()
         }
+
+        // Section E: one tap opens a GitHub issue pre-filled with this failure
+        // and the recent playback log.
+        val reportUrl = remember(error, details) { buildReportUrl(error, details) }
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -271,9 +280,51 @@ fun PlaybackError(
                     Text(text = copyText)
                 }
             }
+
+            OutlinedButton(
+                onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reportUrl))) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors =
+                    ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(text = stringResource(R.string.report))
+            }
         }
     }
 }
+
+/** Section E: pre-filled GitHub issue for a playback failure. */
+private fun buildReportUrl(error: PlaybackException, details: String): String =
+    Uri.Builder()
+        .scheme("https")
+        .authority("github.com")
+        .appendPath("Shahdullah")
+        .appendPath("nomatune-nightly")
+        .appendPath("issues")
+        .appendPath("new")
+        .appendQueryParameter("title", "Playback failed: ${error.errorCodeName}")
+        .appendQueryParameter(
+            "body",
+            buildString {
+                appendLine("### Playback failure")
+                appendLine("- App: ${BuildConfig.VERSION_NAME}")
+                appendLine(
+                    "- Time: " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()),
+                )
+                appendLine()
+                appendLine(details)
+                appendLine()
+                appendLine("Playback log (last 30 lines):")
+                appendLine(PlaybackLog.tail(30))
+            },
+        )
+        .build()
+        .toString()
 
 private const val YOUTUBE_MUSIC_LOGIN_URL =
     "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
