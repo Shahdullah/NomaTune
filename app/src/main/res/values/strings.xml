@@ -733,6 +733,14 @@
     <string name="support_development_donate">Donate to support development</string>
     <string name="support_development_star">Star on GitHub</string>
     <string name="later">Later</string>
+    <string name="donate_sheet_message">Here\'s a way to support and donate to NomaTune!</string>
+    <string name="donate_chai">Support us on Buy Me a Chai</string>
+    <string name="donate_or">or</string>
+    <string name="donate_tea">Support us on Buy Me a Tea</string>
+    <string name="donate_coffee">Support us on Buy Me a Coffee</string>
+    <string name="donate_ads">Support us by seeing ads</string>
+    <string name="donate_ads_desc">open in Chrome to see ads to support the development</string>
+    <string name="donate_footer">Your donation, no matter how small, will always be very useful for us \u2764\uFE0F</string>
     <string name="new_update_available">New update available</string>
     <string name="release_notes_unavailable">Release notes are unavailable</string>
     <string name="update_text">Update</string>

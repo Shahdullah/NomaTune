@@ -125,6 +125,8 @@ fun AboutScreen(
     val viewModel: AboutViewModel = hiltViewModel()
     val state by viewModel.state.collectAsState()
 
+    var showDonateSheet by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
             val uri =
@@ -180,7 +182,13 @@ fun AboutScreen(
                         AboutContentContainer {
                             AboutLinksSection(
                                 links = model.primaryLinks,
-                                onOpenUri = uriHandler::openUri,
+                                onOpenUri = { uri ->
+                                    if (uri == "https://www.buymeachai.in/NomaTune") {
+                                        showDonateSheet = true
+                                    } else {
+                                        uriHandler.openUri(uri)
+                                    }
+                                },
                             )
                         }
 
@@ -252,6 +260,10 @@ fun AboutScreen(
                     onRetryTranslationContributors = viewModel::retryTranslationContributors,
                     onRetryDependencyLicenses = viewModel::retryDependencyLicenses,
                 )
+            }
+
+            if (showDonateSheet) {
+                DonateSheet(onDismiss = { showDonateSheet = false })
             }
         }
     }
@@ -1659,3 +1671,134 @@ private object AboutListItemDefaults {
 }
 
 private val NoOpAction: () -> Unit = {}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DonateSheet(onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.support_development_title),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+
+            Text(
+                text = stringResource(R.string.donate_sheet_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            DonateOptionRow(
+                iconRes = R.drawable.coffee,
+                titleRes = R.string.donate_chai,
+                url = "https://www.buymeachai.in/NomaTune",
+            )
+
+            Text(
+                text = stringResource(R.string.donate_or),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            DonateOptionRow(
+                iconRes = R.drawable.coffee,
+                titleRes = R.string.donate_tea,
+                url = "https://buymeatea.in/idkdon",
+            )
+
+            DonateOptionRow(
+                iconRes = R.drawable.coffee,
+                titleRes = R.string.donate_coffee,
+                url = "https://buymeacoffee.com/idkdon",
+            )
+
+            DonateOptionRow(
+                iconRes = R.drawable.play,
+                titleRes = R.string.donate_ads,
+                subtitleRes = R.string.donate_ads_desc,
+                url = "https://nomatune.vercel.app/support-ad",
+            )
+
+            Text(
+                text = stringResource(R.string.donate_footer),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = stringResource(R.string.later))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DonateOptionRow(
+    iconRes: Int,
+    titleRes: Int,
+    url: String,
+    subtitleRes: Int? = null,
+) {
+    val uriHandler = LocalUriHandler.current
+
+    Surface(
+        onClick = { uriHandler.openUri(url) },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(titleRes),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+
+                if (subtitleRes != null) {
+                    Text(
+                        text = stringResource(subtitleRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
