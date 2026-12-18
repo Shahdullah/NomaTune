@@ -17,8 +17,8 @@ package com.shahdullah.nomatune.ui.screens.settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalLayoutApi
-import androidx.compose.foundation.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -668,7 +668,8 @@ private fun LeadDeveloperCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                member.links.forEach { link ->
+                repeat(member.links.size) { linkIndex ->
+                    val link = member.links[linkIndex]
                     OutlinedIconChip(
                         iconRes = link.iconResId,
                         contentDescription = stringResource(link.labelResId),
@@ -734,7 +735,8 @@ private fun RespecterCard(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                member.links.forEach { link ->
+                repeat(member.links.size) { linkIndex ->
+                    val link = member.links[linkIndex]
                     OutlinedIconChip(
                         iconRes = link.iconResId,
                         contentDescription = stringResource(link.labelResId),
