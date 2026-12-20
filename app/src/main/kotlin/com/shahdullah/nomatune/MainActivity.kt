@@ -1512,19 +1512,26 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        var waited = 0L
-                        val waitStep = 500L
-                        val maxWait = 30_000L
-                        while (bottomSheetPageState.isVisible && waited < maxWait) {
-                            delay(waitStep)
-                            waited += waitStep
+                        val shouldShow = withContext(Dispatchers.IO) {
+                            val lastShownAt = dataStore[LastStarShownAtKey] ?: 0L
+                            System.currentTimeMillis() - lastShownAt >= 60L * 60L * 1000L
                         }
-                        withContext(Dispatchers.IO) {
-                            dataStore.edit { prefs ->
-                                prefs[LastStarShownAtKey] = System.currentTimeMillis()
+
+                        if (shouldShow) {
+                            var waited = 0L
+                            val waitStep = 500L
+                            val maxWait = 30_000L
+                            while (bottomSheetPageState.isVisible && waited < maxWait) {
+                                delay(waitStep)
+                                waited += waitStep
                             }
+                            withContext(Dispatchers.IO) {
+                                dataStore.edit { prefs ->
+                                    prefs[LastStarShownAtKey] = System.currentTimeMillis()
+                                }
+                            }
+                            showStarDialog = true
                         }
-                        showStarDialog = true
                     }
 
                     if (showStarDialog) {
