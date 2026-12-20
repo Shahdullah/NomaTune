@@ -731,6 +731,7 @@
     <string name="support_development_title">Support development</string>
     <string name="support_development_message">Hey there! I\'m Shahdullah, the developer of NomaTune. If NomaTune has earned a place in your daily listening, you can help keep it moving forward by donating or starring the project on GitHub. Thanks for supporting the work behind the app.</string>
     <string name="support_development_donate">Donate to support development</string>
+    <string name="support_development_watch_ads">Watch ads to support (free)</string>
     <string name="support_development_star">Star on GitHub</string>
     <string name="later">Later</string>
     <string name="donate_sheet_message">Here\'s a way to support and donate to NomaTune!</string>

@@ -68,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import com.shahdullah.nomatune.utils.openSupportAd
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
@@ -1673,95 +1675,159 @@ private object AboutListItemDefaults {
 private val NoOpAction: () -> Unit = {}
 
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DonateSheet(onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Text(
-                text = stringResource(R.string.support_development_title),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-
-            Text(
-                text = stringResource(R.string.donate_sheet_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            DonateOptionRow(
-                iconRes = R.drawable.donate_chai,
-                titleRes = R.string.donate_chai,
-                url = "https://www.buymeachai.in/NomaTune",
-            )
-
-            Text(
-                text = stringResource(R.string.donate_or),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+            // Hero header
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.favorite),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.support_development_title),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.donate_sheet_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
 
-            DonateOptionRow(
-                iconRes = R.drawable.donate_tea,
-                titleRes = R.string.donate_tea,
-                url = "https://buymeatea.in/idkdon",
-            )
+            // Free option first: watch ads
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(AboutSpacing.sm),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(AboutDimensions.RespecterAvatarSize)
+                                .clip(MaterialShapes.Cookie6Sided.toShape())
+                                .background(MaterialTheme.colorScheme.primary),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.play),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.donate_ads),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                            )
+                            Text(
+                                text = stringResource(R.string.donate_ads_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { openSupportAd(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.play),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(text = stringResource(R.string.support_development_watch_ads))
+                    }
+                }
+            }
 
-            DonateOptionRow(
-                iconRes = R.drawable.donate_coffee,
-                titleRes = R.string.donate_coffee,
-                url = "https://buymeacoffee.com/idkdon",
-            )
-
-            DonateOptionRow(
-                iconRes = R.drawable.play,
-                titleRes = R.string.donate_ads,
-                subtitleRes = R.string.donate_ads_desc,
-                url = "https://nomatune.vercel.app/support-ad",
-                containerizedIcon = true,
-            )
+            // Donations: one grouped card with connected rows
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column {
+                    DonateOptionRow(R.drawable.donate_chai, R.string.donate_chai, "https://www.buymeachai.in/NomaTune")
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = AboutSpacing.sm))
+                    DonateOptionRow(R.drawable.donate_tea, R.string.donate_tea, "https://buymeatea.in/idkdon")
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = AboutSpacing.sm))
+                    DonateOptionRow(R.drawable.donate_coffee, R.string.donate_coffee, "https://buymeacoffee.com/idkdon")
+                }
+            }
 
             Text(
                 text = stringResource(R.string.donate_footer),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
 
-            FilledTonalButton(
-                onClick = { uriHandler.openUri("https://github.com/Shahdullah/NomaTune") },
-                modifier = Modifier.fillMaxWidth(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.star),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(text = stringResource(R.string.donate_star_repo))
-            }
-
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = stringResource(R.string.later))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = { uriHandler.openUri("https://github.com/Shahdullah/NomaTune") },
+                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.star),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(text = stringResource(R.string.donate_star_repo))
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.later))
+                }
             }
         }
     }
@@ -1772,15 +1838,12 @@ private fun DonateOptionRow(
     iconRes: Int,
     titleRes: Int,
     url: String,
-    subtitleRes: Int? = null,
-    containerizedIcon: Boolean = false,
 ) {
     val uriHandler = LocalUriHandler.current
 
     Surface(
         onClick = { uriHandler.openUri(url) },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1789,52 +1852,25 @@ private fun DonateOptionRow(
             horizontalArrangement = Arrangement.spacedBy(AboutSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (containerizedIcon) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(AboutDimensions.RespecterAvatarSize)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                ) {
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-            } else {
-                Image(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(AboutDimensions.RespecterAvatarSize)
-                        .clip(RoundedCornerShape(14.dp)),
-                )
-            }
-
-            Column(
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(AboutDimensions.RespecterAvatarSize)
+                    .clip(RoundedCornerShape(16.dp)),
+            )
+            Text(
+                text = stringResource(titleRes),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(AboutSpacing.xxs / 2),
-            ) {
-                Text(
-                    text = stringResource(titleRes),
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                if (subtitleRes != null) {
-                    Text(
-                        text = stringResource(subtitleRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            )
+            Icon(
+                painter = painterResource(R.drawable.navigate_next),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
